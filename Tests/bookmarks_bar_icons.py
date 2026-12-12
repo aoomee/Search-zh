@@ -66,6 +66,10 @@ def main():
 
         on = bar(iconsOnly=True, shot="on")
         v = [f[2] for f in on["frames"]]
+        # Window coordinates: a 22-point item is centred in the 30-point
+        # bookmarks bar, below the strip, never over the traffic lights.
+        t.ok("bookmarks follow the 52-point tab strip",
+             all(abs(f[1] - 56) < 0.5 for f in off["frames"] + on["frames"]), on["frames"])
         t.ok("on: every bookmark is a 22-point square", all(abs(v[i] - 22) < 0.5 for i in (1, 2, 3)), v)
         t.ok("on: folders keep their names", v[0] > 40 and v[4] > 40 and abs(v[0] - w[0]) < 0.5, (v, w))
         t.ok("on: the bar is as tall as before", all(abs(a[3] - b[3]) < 0.5 for a, b in zip(on["frames"], off["frames"])), on["frames"])
@@ -82,12 +86,14 @@ def main():
         # Overflow with the narrower items: 80 bookmarks and a folder.
         many = [mark(f"Bookmark number {i}", f"{sv.BASE}/m{i}") for i in range(80)]
         many.insert(40, folder("Deep", [mark("Deep 1", f"{sv.BASE}/deep1")]))
-        sv.setup(sidebar=False, **{"bookmarks.bar": True, "bookmarks.iconsOnly": True})
+        sv.setup(sidebar=False, **{"bookmarks.bar": True, "bookmarks.iconsOnly": True, "tabs.compact": True})
         world(many)
         sv.launch()
         b = bar(width=900, shot="overflow")
         roots, hidden, frames = b["roots"], b["hidden"], b["frames"]
         k = len(roots) - len(hidden)
+        t.ok("overflowing bookmarks follow the 36-point compact tab strip",
+             k > 0 and all(abs(f[1] - 40) < 0.5 for f in frames[:k]), frames[:2])
         t.ok("icons only, read from Settings at launch", b["iconsOnly"] is True, b)
         t.ok("eighty-one at 900 points: some go to the »", 0 < len(hidden) < len(roots), (k, len(roots)))
         t.ok("…far more stay on the bar than with names (over 25)", k > 25, k)
