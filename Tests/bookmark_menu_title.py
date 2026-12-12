@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
 sv.use("bookmark-menu-title")
-ADD, EDIT = "Add This Page", "Edit Bookmark…"
+ADD, EDIT = "添加当前页面", "编辑书签…"
 
 
 def keep(on): return sv.cmd({"do": "keeppage", "keep": on})
@@ -35,7 +35,7 @@ if __name__ == "__main__":
         json.dump([], open(f"{sv.SUPPORT}/bookmarks.json", "w"))
         sv.launch()
         time.sleep(1.5)
-        first = sv.cmd({"do": "menus"})["menus"].get("Bookmarks", [])
+        first = sv.cmd({"do": "menus"})["menus"].get("书签", [])
         t.ok(f"before: {ADD}", first[:1] == [ADD], first[:2])
         for round in (1, 2):
             kept = keep(True)

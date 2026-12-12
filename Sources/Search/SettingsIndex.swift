@@ -186,12 +186,12 @@ enum SettingsIndex {
               keys: ["sync.folder"], words: ["sync", "folder", "dropbox", "icloud drive", "other mac", "devices", "mac", "profiles", "legacy", "older"], advanced: true),
         .init(id: "quit.confirm", group: "browser", icon: "power",
               title: "退出前确认", detail: "按 ⌘Q 或选择“退出 Search”关闭浏览器前进行询问",
-              keys: ["quit.confirm"], words: ["quit", "cmd q"], advanced: true),
+              keys: ["quit.confirm"], words: ["quitting", "quit", "cmd q"], advanced: true),
         .init(id: "downloads.folder", group: "downloads", icon: "folder",
-              title: "保存到", detail: "", keys: ["downloads"], words: ["download folder", "profile"]),
+              title: "保存到", detail: "", keys: ["downloads"], words: ["save to", "download folder", "profile"]),
         .init(id: "downloads.ask", group: "downloads", icon: "questionmark.folder",
               title: "每次下载前询问保存位置", detail: "每次下载都弹出存储面板",
-              keys: ["downloads.ask"]),
+              keys: ["downloads.ask"], words: ["ask where"]),
         .init(id: "downloads.extras", group: "downloads", icon: "arrow.down.to.line",
               title: "下载与本地文件", detail: "下载按钮、截屏与 Markdown 预览",
               kind: .wide, advanced: true),
@@ -230,7 +230,7 @@ enum SettingsIndex {
         .init(id: "pages.dusk", group: "theme", icon: "moon",
               title: "将浅色网页转为深色", detail: "没有原生深色外观的网页也会自动变暗",
               more: "自带深色外观的网站会自动适配。按 ⇧⌘D 切换当前网站，按 ⌥⇧⌘D 在所有网站暂停。",
-              keys: ["pages.dusk"], words: ["dark", "dusk", "night"], parent: "look"),
+              keys: ["pages.dusk"], words: ["darken", "dark", "dusk", "night"], parent: "look"),
         .init(id: "inspector.colors", group: "theme", icon: "hammer",
               title: "网页检查器", detail: "使用类似 Chrome 的配色，或在 Search 为浅色时使用深色背景",
               kind: .wide, advanced: true),
@@ -255,7 +255,7 @@ enum SettingsIndex {
               keys: ["sidebar.icons.crossMiddle"], words: ["close button", "close tab", "x", "cross", "centre", "center", "middle", "icons only", "accessibility", "bigger", "hover"], within: "tabs.layout"),
         .init(id: "sidebar.hides", group: "window", icon: "sidebar.squares.left",
               title: "隐藏边栏直至指针移至边缘", detail: "网页铺满整个窗口；按 ⌘S 可保持标签栏展开",
-              keys: ["sidebar.hides"], words: ["auto hide", "sidebar"], parent: "tabs.layout"),
+              keys: ["sidebar.hides"], words: ["hide the column", "auto hide", "sidebar"], parent: "tabs.layout"),
         .init(id: "window.column", group: "window", icon: "sidebar.left",
               title: "边栏", detail: "收起和滑动方式、边栏按钮及全屏卡片",
               kind: .wide, advanced: true),
@@ -304,7 +304,7 @@ enum SettingsIndex {
               kind: .wide, advanced: true),
         .init(id: "toolbar.left", group: "window", icon: "arrow.left.arrow.right",
               title: "将前进、后退与刷新按钮置于左侧", detail: "位于窗口控制按钮旁、标签页之前",
-              keys: ["toolbar.left"], words: ["toolbar", "buttons", "navigation"], advanced: true, within: "window.top"),
+              keys: ["toolbar.left"], words: ["back forward", "toolbar", "buttons", "navigation"], advanced: true, within: "window.top"),
         .init(id: "tabs.compact", group: "window", icon: "rectangle.compress.vertical",
               title: "紧凑标签栏", detail: "减少标签页上下留白，留出更多网页空间",
               keys: ["tabs.compact"], words: ["compact", "slim", "thin", "height", "padding", "tab bar", "toolbar"], advanced: true, within: "window.top"),
@@ -364,7 +364,7 @@ enum SettingsIndex {
               keys: ["tabs.liquid.pins"], words: ["liquid glass", "glass", "pinned", "pin", "square"], advanced: true, within: "tabs.liquid"),
         .init(id: "sidebar.roomy", group: "tablook", icon: "textformat.size.larger",
               title: "宽松标签页", detail: "加高边栏行，放大标题和方形固定标签页",
-              keys: ["sidebar.roomy"], words: ["bigger", "larger", "text size", "accessibility"], parent: "tabs.layout"),
+              keys: ["sidebar.roomy"], words: ["roomier", "bigger", "larger", "text size", "accessibility"], parent: "tabs.layout"),
         .init(id: "sidebar.roomy.squares", group: "tablook", icon: "square.grid.2x2",
               title: "放大方形固定标签页", detail: "方形固定标签页随行高增大，关闭时保持常规大小",
               keys: ["sidebar.roomy.squares"], words: ["pins", "pinned", "squares", "small", "smaller", "favorites", "arc", "laptop"],
@@ -433,7 +433,7 @@ enum SettingsIndex {
         .init(id: "motion.light", group: "motion", icon: "leaf",
               title: "在低电量模式下节能", detail: "Mac 节能或过热时减少动画，并让闲置标签页更早休眠",
               more: "在低电量模式或 Mac 发热时生效，网页内容本身不受影响。",
-              keys: [Motion.lightKey], words: ["battery", "animations", "motion"], kind: .note, findOnly: true),
+              keys: [Motion.lightKey], words: ["low power", "battery", "animations", "motion"], kind: .note, findOnly: true),
         .init(id: "motion.extras", group: "motion", icon: "wind",
               title: "动态效果", detail: "减少动画、显示下载轨迹或加快空间切换",
               kind: .wide, advanced: true),
@@ -454,10 +454,10 @@ enum SettingsIndex {
         .init(id: "tabs.newPlace", group: "newtabs", icon: "arrow.right.to.line",
               title: "新标签页位置", detail: "链接或按 ⌘T 新建的标签页在标签栏中的打开位置",
               more: "选取“当前标签页之后”时，按住 ⌘ 点按的链接紧跟来源页。⌘T 默认在末尾新建，除非开启“⌘T 也在当前标签页之后打开”。固定标签页始终排在最前，组内链接留在组内。使用边栏时，选取“顶部”还会将新建标签页行放在标签页上方、分组下方。",
-              keys: ["tabs.newPlace"], words: ["new tab", "order"]),
+              keys: ["tabs.newPlace"], words: ["new tab position", "标签页位置", "new tab", "order"]),
         .init(id: "tabs.privateWindow", group: "newtabs", icon: "macwindow",
               title: "在独立窗口中打开无痕标签页", detail: "⇧⌘N 和“在无痕标签页中打开”为每个个人资料使用一个无痕窗口",
-              keys: ["tabs.privateWindow"], words: ["private browsing", "incognito"], within: "tabs.newPlace"),
+              keys: ["tabs.privateWindow"], words: ["隐私模式", "隐身模式", "private browsing", "incognito"], within: "tabs.newPlace"),
         .init(id: "tabs.newPrivate", group: "newtabs", icon: "eye.slash.circle",
               title: "默认新建无痕标签页", detail: "⌘T、+ 按钮和 ⌘N 均打开无痕标签页",
               more: "若设置了独立无痕窗口，则在其中打开。固定标签页、启动时恢复的标签页、普通标签页中的链接和“在分组中新建标签页”仍按原方式打开。",
@@ -539,7 +539,7 @@ enum SettingsIndex {
         .init(id: "tabs.popupWindows", group: "newtabs", icon: "macwindow.on.rectangle",
               title: "在独立小窗口中打开指定尺寸的弹窗", detail: "网站请求小窗口时，按指定尺寸打开独立窗口",
               more: "通话、登录或聊天等请求特定尺寸的窗口会像 Safari 一样以小窗口打开，弹窗拦截仍然有效。",
-              keys: ["tabs.popupWindows"], words: ["popup", "pop-up", "window"], kind: .note, findOnly: true),
+              keys: ["tabs.popupWindows"], words: ["pop-ups", "弹出式窗口", "弹窗", "popup", "pop-up", "window"], kind: .note, findOnly: true),
         .init(id: "tabs.sleep", group: "memory", icon: "moon.zzz",
               title: "休眠未使用的标签页", detail: "休眠的标签页会释放网页内存，返回时恢复到离开前的位置",
               more: "当前空间的固定标签页、正在播放声音或通话的页面以及输入过内容的页面会保持唤醒。可右键点按网站卡片让网站保持唤醒。",
@@ -603,7 +603,7 @@ enum SettingsIndex {
               title: "双击标签页旁的空白处缩放窗口", detail: "双击空白处可最大化窗口或恢复原大小",
               more: "双击顶部标签栏、边栏或窗口边框的空白处可最大化窗口，再次双击即可恢复。",
               keys: ["tabs.doubleClickTitleBar"],
-              words: ["double click", "double-click", "title bar", "titlebar", "zoom", "maximise", "maximize", "minimise", "minimize", "empty space", "new tab", "tab bar"], kind: .note, findOnly: true),
+              words: ["双击最大化", "双击放大", "最大化窗口", "double click", "double-click", "title bar", "titlebar", "zoom", "maximise", "maximize", "minimise", "minimize", "empty space", "new tab", "tab bar"], kind: .note, findOnly: true),
         .init(id: "tabs.clearKeepsFront", group: "tabbar", icon: "trash.slash",
               title: "清除时保留当前标签页", detail: "首次点按会保留当前标签页和已选中的标签页",
               more: "点按标签页上方的“清除”可保留当前标签页、分屏两侧的页面，以及按住 ⌘ 或 ⇧ 点按选中的标签页。再次点按可关闭剩余普通标签页。按 ⇧⌘T 可恢复上次清除的标签页。",
@@ -626,7 +626,7 @@ enum SettingsIndex {
         .init(id: "search.engine", group: "search", icon: "magnifyingglass",
               title: "默认搜索引擎", detail: "非网址内容将发送到此处进行搜索",
               keys: ["search.engine", "search.custom", "search.customSuggest"],
-              words: ["google", "duckduckgo", "engine", "kagi", "bing", "suggestions"]),
+              words: ["search with", "google", "duckduckgo", "engine", "kagi", "bing", "suggestions"]),
         .init(id: "search.shift", group: "search", icon: "shift",
               title: "按 Shift-Return 使用的搜索引擎", detail: "关闭时，Shift-Return 与 Return 效果相同",
               more: "一键调用第二个搜索引擎：按 Return 使用默认引擎，按 Shift-Return 则将输入内容原样发给此引擎。",
@@ -634,25 +634,25 @@ enum SettingsIndex {
         .init(id: "search.suggest", group: "search", icon: "text.magnifyingglass",
               title: "搜索引擎建议", detail: "将输入内容发送至搜索引擎以获取搜索建议",
               more: "建议显示在地址栏下方。自定义引擎可在“搜索引擎”中设置建议网址。无痕标签页中的输入和网址均不会发送。",
-              keys: ["search.suggest"], words: ["autocomplete", "suggest"]),
+              keys: ["search.suggest"], words: ["suggestions", "autocomplete", "suggest"]),
         .init(id: "field.top", group: "search", icon: "return",
               title: "按回车键采用首条建议", detail: "按回车键前往列表首项，而非搜索输入的内容",
               more: "像 Arc 命令栏一样，输入时自动选中首个结果。按 ↑ 取消选中，再按回车键搜索输入的内容。输入完整网址仍会直接前往。",
               keys: ["field.top"], words: ["arc", "enter", "return", "first suggestion", "top hit", "autocomplete", "arrow keys", "command bar"], advanced: true),
         .init(id: "search.keywords", group: "search", icon: "character.cursor.ibeam",
               title: "网站搜索快捷词", detail: "在搜索词前加一个关键词即可定向到该网站：\"yt cats\"",
-              keys: ["search.keywords"], words: ["keyword", "bang"]),
+              keys: ["search.keywords"], words: ["site shortcuts", "keyword", "bang"]),
         .init(id: "links.little", group: "links", icon: "rectangle.on.rectangle",
               title: "打开其他 App 中链接的位置", detail: "在小窗口中快速查看，或在 Search 标签页中打开",
               more: "按 Esc 可关闭小窗口，选取“在 Search 中打开”（⌘O）可将其转为标签页。标签页默认在浏览器窗口当前的空间中打开，仍遵循空间分配、空间选择器和重用已有标签页的设置。",
-              keys: [Preferences.littleKey], words: ["little arc", "mini window", "external links", "browser tab", "last-used space"]),
+              keys: [Preferences.littleKey], words: ["small window", "little arc", "mini window", "external links", "browser tab", "last-used space"]),
         .init(id: "links.little.tabs", group: "links", icon: "arrow.right.square",
               title: "跳转至已打开该网页的标签页", detail: "从其他 App 打开链接时切换到已有标签页，避免重复打开",
               keys: ["links.little.tabs"], words: ["switch to tab", "already open", "duplicate", "existing tab"], advanced: true),
         .init(id: "reader.follows", group: "reading", icon: "circle.righthalf.filled",
               title: "阅读模式跟随浅色与深色外观", detail: "深色窗口下以深底浅字显示文章",
               more: "角落的小开关可将文章设为浅色、深色或跟随窗口，并记住用于下一篇。",
-              keys: ["reader.follows"], words: ["reader", "dark"], kind: .note, findOnly: true),
+              keys: ["reader.follows"], words: ["reading mode", "reader", "dark"], kind: .note, findOnly: true),
         .init(id: "float.style", group: "video", icon: "pip",
               title: "悬浮视频", detail: "Search 自带悬浮窗，或 macOS 原生画中画",
               more: "Search 悬浮窗无需点按即可浮出视频并保持网页活跃。画中画则采用与 Safari 相同的系统原生控件。",
@@ -806,7 +806,7 @@ enum SettingsIndex {
         .init(id: "pins.list", group: "pins", icon: "list.bullet.rectangle",
               title: "固定行", detail: "在方块固定标签页下方以行显示，其余标签页上方显示“清除”",
               more: "与 Arc 一样，常用网站可固定为方块，常看页面可固定为行，其他标签页上方有“清除”分隔线。右键点按标签页即可固定为行。偏离固定页面后，点按图标可返回。",
-              keys: ["pins.list"], words: ["arc", "pinned", "back to pinned page", "reset pin", "favicon", "go home"], parent: "tabs.layout"),
+              keys: ["pins.list"], words: ["pinned rows", "arc", "pinned", "back to pinned page", "reset pin", "favicon", "go home"], parent: "tabs.layout"),
         .init(id: "pins.preview", group: "pins", icon: "rectangle.on.rectangle",
               title: "悬停时预览固定标签页", detail: "将指针停在固定标签页上即可查看页面预览和未读数",
               more: "稍作停留后，旁边的小卡片会显示当前页面或休眠前的画面、标题及 Gmail 等网页邮箱的未读邮件数。预览不会载入或唤醒页面，也不会截取无痕标签页的画面。",
@@ -962,7 +962,7 @@ enum SettingsIndex {
         .init(id: "clear.cookies", group: "clear", icon: "person.crop.circle.badge.xmark",
               title: "Cookie 与登录状态", detail: "退出所有网站的登录状态", words: ["cookies", "sign out"]),
         .init(id: "clear.cache", group: "clear", icon: "internaldrive",
-              title: "缓存", detail: "仅清除网页图片和文件的缓存副本", words: ["clear cache", "empty caches", "cache storage"]),
+              title: "缓存", detail: "仅清除网页图片和文件的缓存副本", words: ["清理缓存", "清除缓存", "clear cache", "empty caches", "cache storage"]),
 
         // Keyboard & Mouse
         // Drawn with the shortcut list; also reachable from Find a setting.
@@ -1022,7 +1022,7 @@ enum SettingsIndex {
               advanced: true, within: "mouse.habits"),
         .init(id: "autoscroll", group: "mouse", icon: "arrow.up.and.down.circle",
               title: "使用鼠标中键滚动", detail: "按下滚轮后移动鼠标进行滚动，与 Windows 一样",
-              keys: ["autoscroll"], words: ["middle click", "autoscroll", "wheel"], advanced: true, within: "mouse.habits"),
+              keys: ["autoscroll"], words: ["middle button", "鼠标中键", "middle click", "autoscroll", "wheel"], advanced: true, within: "mouse.habits"),
         .init(id: "wheel.smooth", group: "mouse", icon: "computermouse",
               title: "使用鼠标滚轮时平滑滚动", detail: "滚轮每滚动一格，页面都会像 Chrome 一样平滑移动",
               more: "触控板和本身支持平滑滚动的鼠标会保持原有行为。按住 ⌘、⌃ 或 ⌥ 时，页面会直接接收滚轮输入，以便缩放。",
@@ -1059,11 +1059,12 @@ enum SettingsIndex {
         .init(id: "updates.version", group: "updates", icon: "arrow.down.app",
               title: "更新", detail: "每小时自动检查一次", words: ["version", "update"]),
         .init(id: "updates.auto", group: "updates", icon: "arrow.triangle.2.circlepath",
-              title: "自动安装更新", detail: "关闭后，Search 会通知你并等待你选择“安装”",
-              keys: [Updater.installKey], words: ["automatic updates"]),
+              title: Updater.manualBuild ? "汉化版更新" : "自动安装更新",
+              detail: Updater.manualBuild ? "为保留汉化和界面定制，请从 GitHub Actions 下载并手动替换 Search.app。" : "关闭后，Search 会通知你并等待你选择“安装”",
+              keys: [Updater.installKey], words: ["automatic updates", "自动更新", "自动安装更新", "手动更新", "检查更新", "下载新版"]),
         .init(id: "updates.notice", group: "updates", icon: "arrow.down.circle",
-              title: "更新就绪时显示提示", detail: "在边栏底部显示“更新就绪”和“重新启动”，或在标签页旁显示胶囊按钮",
-              more: "仅在有新版本待安装时显示。点按 × 或右键选取“隐藏”可隐藏至下个版本。“Search”菜单中也有重新启动选项。",
+              title: "更新就绪时显示提示", detail: "在边栏底部或标签页旁显示更新提示",
+              more: "有官方新版本时显示。点按 × 或右键选取“隐藏”可隐藏至下个版本。",
               keys: [UpdateNotice.key], words: ["update ready", "restart to update", "update notice", "new version"], kind: .note, findOnly: true),
         .init(id: "about.feedback", group: "updates", icon: "envelope",
               title: "发现问题？", detail: "打开已预填当前版本号的邮件草稿", words: ["bug", "feedback", "report"]),
@@ -1128,7 +1129,7 @@ enum SettingsIndex {
               title: "扩展的运行范围", detail: "可为每个扩展设置“运行范围”：所有网站、指定网站或点按时运行",
               more: "限制运行网站可减少其余页面的内存占用。右键点按扩展按钮即可在当前网站运行。",
               keys: ["extensions.sites"],
-              words: ["site access", "sites", "permissions", "host", "on click", "activetab", "memory", "extension"],
+              words: ["插件", "扩展程序", "site access", "sites", "permissions", "host", "on click", "activetab", "memory", "extension"],
               kind: .note, findOnly: true),
         .init(id: "extensions.safariApps", group: "extensions", icon: "safari",
               title: "来自 Safari 扩展 App", detail: "默认关闭，可在“设置 › 扩展”底部开启",
@@ -1141,22 +1142,22 @@ enum SettingsIndex {
               keys: ["tabs.keepAwake"], words: ["awake", "sleep"], kind: .note, findOnly: true),
         .init(id: "note.sitesearch", group: "search", icon: "arrow.right.to.line.compact",
               title: "从地址栏搜索特定网站", detail: "始终可用：输入 red 后按 Tab 键即可搜索 Reddit",
-              keys: ["search.sites"], words: ["tab to search", "site search"], kind: .note, findOnly: true),
+              keys: ["search.sites"], words: ["site from the address", "tab to search", "site search"], kind: .note, findOnly: true),
         .init(id: "note.spaceGradient", group: "spaces", icon: "paintpalette",
               title: "空间的颜色或渐变", detail: "启用空间后始终可用：空间菜单 › 颜色…，可选纯色或渐变",
               keys: ["spaces.gradient"], words: ["gradient", "theme", "colour", "color", "tint", "grain", "arc"], kind: .note, findOnly: true),
         .init(id: "note.sharedpins", group: "pins", icon: "pin",
               title: "在所有空间中显示固定标签页", detail: "启用空间后始终可用：右键点按固定标签页 › 在所有空间中保留",
-              keys: ["pins.shared"], words: ["favorites", "shared pins"], kind: .note, findOnly: true),
+              keys: ["pins.shared"], words: ["every space", "favorites", "shared pins"], kind: .note, findOnly: true),
         .init(id: "note.pinback", group: "pins", icon: "arrow.uturn.backward",
               title: "再按一次固定标签页数字键以返回", detail: "始终可用：再次按下固定标签页对应的 ⌘ 数字键即可返回上一页面",
-              keys: ["pins.numberBack"], words: ["cmd 1", "toggle"], kind: .note, findOnly: true),
+              keys: ["pins.numberBack"], words: ["number again", "cmd 1", "toggle"], kind: .note, findOnly: true),
         .init(id: "note.switcher", group: "mouse", icon: "rectangle.stack",
               title: "标签页切换器快捷键", detail: "始终可用：呼出 ⌃Tab 时可按 ⌃W、⌃R、⌃M 和 ⌃O",
               keys: ["switcher.keys"], words: ["ctrl tab", "switcher"], kind: .note, findOnly: true),
         .init(id: "note.links", group: "links", icon: "link",
               title: "显示链接目标地址", detail: "始终可用：在页面底部显示链接地址",
-              keys: ["links.show"], words: ["status bar", "hover"], kind: .note, findOnly: true),
+              keys: ["links.show"], words: ["where links go", "status bar", "hover"], kind: .note, findOnly: true),
         .init(id: "note.flick", group: "video", icon: "hand.raised.fingers.spread",
               title: "轻扫将悬浮视频移至角落", detail: "始终可用：双指向目标角落轻扫即可将其移至该角",
               keys: ["float.flicks"], words: ["flick", "corner"], kind: .note, findOnly: true),
@@ -1179,8 +1180,8 @@ enum SettingsIndex {
 
     /// The rows whose words match what was typed, in the order of the
     /// sections. Every word typed has to be found somewhere in the row; a
-    /// single letter, at the start of one of its words (a lone "d" was in
-    /// 175 of the rows, every one of them drawn at the first key).
+    /// single ASCII letter only matches word starts to limit first-key results.
+    /// Chinese characters and shortcut symbols can occur anywhere in a title.
     static func find(_ typed: String) -> [SettingsItem] {
         let words = typed.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
         guard !words.isEmpty else { return [] }
@@ -1188,7 +1189,10 @@ enum SettingsIndex {
         return sought
             .filter { row in
                 zip(words, bytes).allSatisfy { word, bytes in
-                    word.count == 1 ? row.starts.contains(word.first!) : Self.holds(row.hay, bytes)
+                    if bytes.count == 1, let first = word.first, first.isLetter {
+                        return row.starts.contains(first)
+                    }
+                    return Self.holds(row.hay, bytes)
                 }
             }
             .map(\.item)
@@ -1217,7 +1221,7 @@ enum SettingsIndex {
                 let page = pageOf[item.group] ?? .general
                 // A row under Advanced is found by that word too.
                 let hay = ([item.title, item.detail, item.more ?? "", group(item.group)?.title ?? "", page.title,
-                            item.advanced ? "advanced" : ""]
+                            item.advanced ? "高级 advanced" : ""]
                     + item.words + item.keys).joined(separator: " ").lowercased()
                 let starts = Set(hay.split { !$0.isLetter && !$0.isNumber }.compactMap(\.first))
                 return (item, hay, starts, (order.firstIndex(of: page) ?? 0, groupIndex[item.group] ?? 0))

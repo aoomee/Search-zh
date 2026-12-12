@@ -30,6 +30,21 @@ import Security
 final class Updater: ObservableObject {
     static let shared = Updater()
 
+    // The upstream feed supplies version information and signed add-ons.
+    // Its application packages cannot update this customized build.
+    nonisolated static let manualBuild = Bundle.main.object(forInfoDictionaryKey: "SearchZHBuild") as? Bool == true
+
+    static func showBuilds() {
+        guard let url = URL(string: "https://github.com/aoomee/Search-zh/actions/workflows/build-zh-mac.yml") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    private(set) var lastCheckFailed = false
+    var checkMessage: String {
+        if lastCheckFailed { return "暂时无法检查更新，请稍后重试" }
+        return Self.manualBuild ? "未发现更新的官方版本" : "Search 已是最新版本"
+    }
+
     /// Where the file lives. SEARCH_FEED, for a test run, points somewhere
     /// else — and is the only way plain http is accepted, so a build that
     /// was not handed the variable only ever listens to the real site.
@@ -117,7 +132,9 @@ final class Updater: ObservableObject {
     private var lastKey: String { "update.checked" }
     nonisolated static let installKey = "update.install"
     /// Settings › About › Install updates on its own. On unless switched off.
-    private var installsOnItsOwn: Bool { Store.settings.object(forKey: Updater.installKey) as? Bool ?? true }
+    private var installsOnItsOwn: Bool {
+        !Self.manualBuild && (Store.settings.object(forKey: Updater.installKey) as? Bool ?? true)
+    }
     /// Where a line goes when there is one to say, handed over at launch.
     private var say: ((String) -> Void)?
 
@@ -160,18 +177,18 @@ final class Updater: ObservableObject {
     func checkByHand() {
         switch stage {
         case .ready(let next):
-            say?("Search \(next.version) is ready — relaunch to use it")
+            say?("Search \(next.version) 已就绪，重新启动后生效")
             return
         case .fetching(let next):
-            say?("Search \(next.version) is downloading…")
+            say?("正在下载 Search \(next.version)…")
             return
         default: break
         }
         guard !checking else { return }
-        say?("Checking for updates…")
+        say?("正在检查更新…")
         check(byHand: true) { [weak self] found in
             guard let self else { return }
-            if found == nil { self.say?("Search is up to date"); return }
+            if found == nil { self.say?(self.checkMessage); return }
             // The waiting branch or `take` announces the next state afterward.
         }
     }
@@ -186,9 +203,11 @@ final class Updater: ObservableObject {
             let found = await Updater.fetch()
             guard let self else { return }
             checking = false
+            lastCheckFailed = found == nil
+            guard let found else { done(nil); return }
             lastChecked = Date()
             Store.settings.set(Date(), forKey: lastKey)
-            guard let found, found.build > Updater.build, found.runsHere else {
+            guard found.build > Updater.build, found.runsHere else {
                 stage = Updater.nothingNewer(after: stage)
                 done(nil)
                 return
@@ -214,7 +233,9 @@ final class Updater: ObservableObject {
             case .waiting(let known) where known == found: break
             case .none, .offered, .waiting:
                 stage = .waiting(found)
-                say?("Search \(found.version) is out — choose Install Update in the Search menu")
+                say?(Self.manualBuild
+                     ? "官方 Search \(found.version) 已发布，可在 Search 菜单中查看汉化版构建"
+                     : "Search \(found.version) 已发布，请在 Search 菜单中选择“安装更新”")
             }
         }
     }
@@ -267,9 +288,9 @@ final class Updater: ObservableObject {
     static var diskVerdict = ""
 
     func openDisk() {
-        guard case .offered(let release) = stage, !fetchingDisk else { return }
+        guard !Self.manualBuild, case .offered(let release) = stage, !fetchingDisk else { return }
         fetchingDisk = true
-        say?("Downloading Search \(release.version)…")
+        say?("正在下载 Search \(release.version)…")
         Task.detached(priority: .utility) {
             let result: Result<URL, Error>
             do { result = .success(try await Swap.disk(release)) } catch { result = .failure(error) }
@@ -281,7 +302,7 @@ final class Updater: ObservableObject {
                     if Store.testing { Updater.diskVerdict = "verified" } else { NSWorkspace.shared.open(dmg) }
                 case .failure(let error):
                     Updater.diskVerdict = "refused: \(error)"
-                    say?("That download didn't check out — get Search from searchbrowser.app")
+                    say?("下载文件未通过校验，请前往 searchbrowser.app 获取 Search")
                 }
             }
         }
@@ -290,7 +311,7 @@ final class Updater: ObservableObject {
     /// Install, because somebody pressed it: the same fetch, checks and swap
     /// as on its own.
     func install() {
-        guard case .waiting(let release) = stage else { return }
+        guard !Self.manualBuild, case .waiting(let release) = stage else { return }
         take(release)
     }
 
@@ -299,12 +320,13 @@ final class Updater: ObservableObject {
     /// the bundle this process is running from out from under it, so the
     /// next launch takes the next one.
     private func take(_ release: Release) {
+        guard !Self.manualBuild else { return }
         switch stage {
         case .fetching, .ready: return
         case .none, .offered, .waiting: break
         }
         stage = .fetching(release)
-        say?("Search \(release.version) is downloading…")
+        say?("正在下载 Search \(release.version)…")
         Task.detached(priority: .utility) {
             let worked: Bool
             do {

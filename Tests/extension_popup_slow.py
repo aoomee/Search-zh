@@ -14,10 +14,10 @@ popup's size for next time: it came up at its old size for a moment, then
 as nothing, and every opening after started as nothing. Two popups, each
 built only once their worker answers:
 
-- slow: the worker answers after 4 s; the popover is never the 25-point
-  square, and is 360 × 500 once built;
-- never: the page is never built; the popover is never the 25-point
-  square, and the size kept for next time isn't either.
+- slow: the worker answers after 4 s; neither axis collapses to 25 points
+  while waiting, and the panel is 360 × 500 once built;
+- never: the page is never built; the fallback stays visible and no
+  placeholder size is cached.
 """
 import json
 import shutil
@@ -118,11 +118,12 @@ def main():
             sv.cmd({"do": "ext-press", "id": id})
             s = watch(id, 7.0)
             print(f"{name}:", s)
-            t.ok(f"{name}: never the 25-point square", all(x[1] > 25 or x[2] > 25 for x in s), s)
+            t.ok(f"{name}: revealed without collapsing either axis",
+                 any(x[3] for x in s) and all(x[1] >= 120 and x[2] >= 80 for x in s), s)
             if name == "slow":
                 t.ok("slow: 360 × 500 once its worker answered", s and abs(s[-1][1] - 360) <= 3 and abs(s[-1][2] - 500) <= 3, s[-1:])
             k = kept(id)
-            t.ok(f"{name}: the size kept for next time isn't the 25-point square", not k or max(k) > 25, k)
+            t.ok(f"{name}: only stable sizes are cached", not k or (k[0] >= 120 and k[1] >= 80), k)
             sv.cmd({"do": "ext-press", "id": id}); time.sleep(0.8)
     finally:
         sv.finish()

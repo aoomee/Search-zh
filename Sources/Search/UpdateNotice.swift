@@ -40,14 +40,19 @@ enum UpdateNotice {
         shown(updater.stage, on: prefs.showsUpdateReady, hidden: prefs.updateHiddenBuild)
     }
 
-    static func title(_ kind: Kind) -> String { kind == .ready ? "更新就绪" : "有可用更新" }
-    static func button(_ kind: Kind) -> String { kind == .ready ? "重新启动" : "安装" }
+    static func title(_ kind: Kind) -> String { kind == .ready ? "更新就绪" : (Updater.manualBuild ? "官方有新版" : "有可用更新") }
+    static var updateHelp: String {
+        Updater.manualBuild ? "官方有新版。点按查看 GitHub 上的汉化版构建。" : "新版 Search 已发布。点按即可安装。"
+    }
+
+    static func button(_ kind: Kind) -> String { kind == .ready ? "重新启动" : (Updater.manualBuild ? "查看" : "安装") }
 
     @MainActor
     static func act(_ kind: Kind) {
         switch kind {
         case .ready: Updater.shared.relaunch()
-        case .waiting: Updater.shared.install()
+        case .waiting:
+            if Updater.manualBuild { Updater.showBuilds() } else { Updater.shared.install() }
         }
     }
 }
@@ -111,7 +116,7 @@ struct UpdateNoticeRow: View {
             }
             .help(shown.kind == .ready
                   ? "新版 Search 已就绪。可立即重新启动，也可在下次打开 Search 时使用。"
-                  : "新版 Search 已发布。点按“安装”下载，下次启动时生效。")
+                  : UpdateNotice.updateHelp)
             .animation(Motion.quick, value: hovering)
         }
     }
@@ -162,7 +167,7 @@ struct UpdateNoticePill: View {
             }
             .help(shown.kind == .ready
                   ? "新版 Search 已就绪。点按可重新启动并使用新版本。"
-                  : "新版 Search 已发布。点按即可安装。")
+                  : UpdateNotice.updateHelp)
             .animation(Motion.quick, value: hovering)
         }
     }

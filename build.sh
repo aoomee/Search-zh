@@ -271,6 +271,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>$NAME</string>
   <key>CFBundleIdentifier</key><string>com.officecommun.search</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>SearchZHBuild</key><true/>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
   <key>CFBundleLocalizations</key><array><string>zh_CN</string><string>en</string></array>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>

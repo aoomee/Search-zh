@@ -73,6 +73,9 @@ def case_reachable(t):
     sv.setup(); sv.launch()
     every = settings()
     items = every["items"]
+    missing = [i["id"] for i in items if i["title"] and
+               not any(hit["id"] == i["id"] for hit in settings(find=i["title"])["found"])]
+    t.ok("every setting is searchable by its displayed title", not missing, missing)
     keys = {k for i in items for k in i["keys"]}
     # The updates switch's key, as Updater names it.
     install = next((i["keys"][0] for i in items if i["id"] == "updates.auto"), None)
@@ -89,15 +92,21 @@ def case_reachable(t):
     # Every result names its section and group.
     found = settings(find="video")["found"]
     t.ok("results carry section and group", found and all(i["page"] and i["groupTitle"] for i in found), found)
-    t.ok("…in Browsing › Video", any(i["page"] == "browsing" and i["groupTitle"] == "Video" for i in found))
+    t.ok("…in Browsing › Video", any(i["page"] == "browsing" and i["groupTitle"] == "视频" for i in found))
     drawn = [i for i in items if not i["findOnly"] and not i["within"]]
     shown = [i for i in drawn if not i["advanced"]]
     # Cut in half on 27 Nov 2026, from 163: a budget, not a rule.
     t.ok("at most half of 163 rows on the pages", 60 <= len(shown) <= 81, len(shown))
-    t.ok("about 110 with every Advanced open", len(drawn) <= 112, len(drawn))
+    # Upstream v1.0.28 added five top-level rows and removed tabs.keepWindow
+    # after the original 110-row layout. Keep the localized layout in sync.
+    t.ok("same default and expanded row counts as v1.0.28",
+         (len(shown), len(drawn)) == (75, 114), (len(shown), len(drawn)))
     # Under Advanced, or a line of a row of several: still found.
     for words, id in [("middle button", "autoscroll"), ("liquid glass", "tabs.liquid"), ("rename", "tabs.clickRenames"),
-                      ("advanced", "bench")]:
+                      ("advanced", "bench"), ("高级", "bench"), ("插件", "extensions.sites"),
+                      ("双击最大化", "tabs.doubleClickTitleBar"), ("弹窗", "tabs.popupWindows"),
+                      ("隐身模式", "tabs.privateWindow"), ("清除缓存", "clear.cache"),
+                      ("签", "bookmarks.bar"), ("自动更新", "updates.auto")]:
         found = settings(find=words)["found"]
         t.ok(f"“{words}” finds {id}", any(i["id"] == id for i in found), [i["id"] for i in found])
     t.ok("twelve sections, What's New first and Themes among them (#1318)",

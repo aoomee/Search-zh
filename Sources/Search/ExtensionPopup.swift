@@ -305,8 +305,15 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
             self.close()
             return event
         }
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor in self?.close() }
+        // A hidden probe is driven through the bench. Clicks in unrelated
+        // applications on the same desktop don't belong to its test window.
+        guard getenv("SEARCH_PROBE") == nil, let observedPanel = panel else { return }
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, weak observedPanel] _ in
+            Task { @MainActor in
+                // A queued click must never close a replacement popup.
+                guard let self, let observedPanel, observedPanel === self.panel else { return }
+                self.close()
+            }
         }
     }
 
@@ -598,19 +605,19 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
                 guard let self, web === self.web, self.panel != nil,
                       case .success(let value) = result, let pair = value as? [Double], pair.count == 2,
                       let size = Self.bounded(NSSize(width: pair[0], height: pair[1])) else { return }
-                // Keep the panel at its last normal size while the worker builds the page.
-                if max(size.width, size.height) <= 25 {
+                // An empty document can fill the width while its height is still
+                // WebKit's 25-point minimum. A timeout reveals the current frame,
+                // never the placeholder. Keep watching for real content.
+                guard size.width >= Self.minStableWidth, size.height >= Self.minStableHeight else {
                     if force { self.prepareAndReveal() }
                     return
                 }
-                let stable = size.width >= Self.minStableWidth && size.height >= Self.minStableHeight
-                guard stable || force || self.shown || self.revealing else { return }
-                self.apply(size, stable: stable)
+                self.apply(size)
             }
         }
     }
 
-    private func apply(_ target: NSSize, stable: Bool) {
+    private func apply(_ target: NSSize) {
         guard let panel, let chrome, let stage else { return }
         let nextFrame = frameForSize(target)
         if abs(nextFrame.width - panel.frame.width) > 1 || abs(nextFrame.height - panel.frame.height) > 1 ||
@@ -623,7 +630,7 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
             }
             panel.invalidateShadow()
         }
-        if stable, let id = extensionID, Self.lastSize[id] != target {
+        if let id = extensionID, Self.lastSize[id] != target {
             Self.lastSize[id] = target
         }
         prepareAndReveal()

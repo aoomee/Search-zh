@@ -1375,7 +1375,12 @@ struct SettingsPanel: View {
         case "launcher.inSearch": Switch(on: $prefs.launcherInSearch)
         case "note.switcher": Always()
         case "updates.version": versionControl
-        case "updates.auto": Switch(on: $prefs.installsUpdates)
+        case "updates.auto":
+            if Updater.manualBuild {
+                Pill("查看构建…") { Updater.showBuilds() }
+            } else {
+                Switch(on: $prefs.installsUpdates)
+            }
         case "about.feedback": Pill("发送反馈") { Links.writeFeedback() }
         case "about.notes": Pill("新版功能…") { browser.lead(to: InternalPage(.notes)) }
         case "developer.local": Switch(on: $prefs.developerLocal)
@@ -1695,16 +1700,18 @@ struct SettingsPanel: View {
     /// in place; with none, it is simply this one.
     private var versionTitle: String {
         switch updater.stage {
-        case .none: return "更新"
+        case .none: return Updater.manualBuild ? "检查官方版本" : "更新"
         case .fetching(let next): return "正在下载 Search \(next.version)…"
         case .ready(let next): return "Search \(next.version) 已准备就绪"
-        case .offered(let next), .waiting(let next): return "Search \(next.version) 已发布"
+        case .offered(let next), .waiting(let next):
+            return Updater.manualBuild ? "官方 Search \(next.version) 已发布" : "Search \(next.version) 已发布"
         }
     }
 
     private var versionDetail: String {
         switch updater.stage {
         case .none:
+            if updater.lastCheckFailed { return updater.checkMessage }
             return updater.lastChecked.map { "上次检查于\($0.formatted(.relative(presentation: .named)))，每小时自动检查" }
                 ?? "每小时自动检查一次"
         case .fetching(let next):
@@ -1714,6 +1721,7 @@ struct SettingsPanel: View {
         case .offered(let next):
             return next.notes ?? "像首次安装时一样打开磁盘映像"
         case .waiting(let next):
+            if Updater.manualBuild { return "汉化版可能稍后发布，请在 GitHub Actions 中核对版本和构建状态。" }
             return next.notes ?? "点按“安装”后将校验并完成更新"
         }
     }
@@ -1723,8 +1731,8 @@ struct SettingsPanel: View {
         switch updater.stage {
         case .none:
             Pill(updater.checking ? "正在检查…" : "立即检查") {
-                updater.check { found in
-                    if found == nil { browser.announce("已是最新版本") }
+                updater.check(byHand: true) { found in
+                    if found == nil { browser.announce(updater.checkMessage) }
                 }
             }
             .disabled(updater.checking)
@@ -1736,7 +1744,12 @@ struct SettingsPanel: View {
             Pill(updater.fetchingDisk ? "正在下载…" : "下载", filled: true) { updater.openDisk() }
                 .disabled(updater.fetchingDisk)
         case .waiting:
-            Pill("安装", filled: true) { updater.install() }
+            if Updater.manualBuild {
+                Pill(updater.checking ? "正在检查…" : "重新检查") { updater.checkByHand() }
+                    .disabled(updater.checking)
+            } else {
+                Pill("安装", filled: true) { updater.install() }
+            }
         }
     }
 }

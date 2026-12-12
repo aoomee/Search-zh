@@ -504,7 +504,7 @@ struct SearchApp: App {
                 Button("停止标签页声音") { browser.pauseMedia() }
                     .shortcut("tabs.mute")
             }
-            CommandMenu("书签") {
+            CommandMenu(BookmarkMenu.menuTitle) {
                 Button(browser.pageKept ? "编辑书签\u{2026}" : "添加当前页面") { browser.bookmarkCurrent() }
                     .shortcut("bookmarks.add")
                     .disabled(!(browser.active?.isWeb ?? false))
@@ -2758,7 +2758,11 @@ private struct UpdateMenuItem: View {
             Button(updater.checking ? "正在检查更新…" : "检查更新…") { updater.checkByHand() }
                 .disabled(updater.checking)
         case .waiting:
-            Button("安装更新") { updater.install() }
+            if Updater.manualBuild {
+                Button("查看汉化版构建…") { Updater.showBuilds() }
+            } else {
+                Button("安装更新") { updater.install() }
+            }
         case .fetching:
             Button("正在下载更新…") {}
                 .disabled(true)

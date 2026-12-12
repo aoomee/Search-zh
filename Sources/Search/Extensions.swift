@@ -3111,7 +3111,12 @@ private struct ExtensionButtons: View {
         @Environment(\.greys) private var greys
         @State private var hovering = false
 
-        private var corner: CGFloat { plated ? size.height * 9 / 34 : 8 }
+        private var outline: AnyShape {
+            if plated {
+                return AnyShape(RoundedRectangle(cornerRadius: size.height * 13 / 34, style: .continuous))
+            }
+            return AnyShape(Capsule(style: .continuous))
+        }
         private var ground: Color {
             plated ? (hovering ? greys.tileHover : greys.tile) : hovering ? Palette.hover : .clear
         }
@@ -3120,8 +3125,8 @@ private struct ExtensionButtons: View {
             SwiftUI.Button(action: press) {
                 ExtensionIcon(button: button, size: 15)
                     .frame(width: size.width, height: size.height)
-                    .background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(ground))
-                    .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                    .background(ground, in: outline)
+                    .contentShape(outline)
             }
             .buttonStyle(.plain)
             .onHover { hovering = $0 }
