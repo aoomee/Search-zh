@@ -195,7 +195,7 @@ struct StylePanel: View {
         let shown = CGSize(width: min(size.width, most.width), height: min(size.height, most.height))
         return Plate(host, width: shown.width, close: close) {
             VStack(alignment: .leading, spacing: 6) {
-                Caption("CSS for every page of this site")
+                Caption("应用于此网站所有页面的 CSS")
                 TextEditor(text: $text)
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(Palette.ink)
@@ -208,9 +208,9 @@ struct StylePanel: View {
             }
         } foot: {
             HStack(spacing: 8) {
-                Pill("Done", filled: true, action: close)
+                Pill("完成", filled: true, action: close)
                 if !text.isEmpty {
-                    Pill("Clear") { text = "" }
+                    Pill("清除") { text = "" }
                 }
                 Spacer()
             }
@@ -295,7 +295,8 @@ struct SiteStylesControl: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
             }
-            Switch(on: $prefs.sitesStyles)
+            // Always on since 27 Nov 2026: no switch, only the sites to undo.
+            if styles.hosts.isEmpty { Always() }
         }
     }
 }

@@ -397,18 +397,18 @@ private final class ReminderPanel: NSPanel {
 /// What the pill says, light on dark whatever the appearance, since it lies
 /// over a video: "Press Esc again to exit full screen", the key as a key.
 private struct ReminderView: View {
-    static let words = "Press Esc again to exit full screen"
+    static let words = "再按一次 Esc 退出全屏"
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("Press")
+            Text("再按一次")
             Text("Esc")
                 .font(.system(size: 12, weight: .semibold))
                 .padding(.horizontal, 6)
                 .frame(height: 20)
                 .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.6), lineWidth: 1))
-            Text("again to exit full screen")
+            Text("退出全屏")
         }
         .font(.system(size: 14, weight: .medium))
         .foregroundStyle(Color.white)

@@ -270,9 +270,9 @@ struct AssistantPanel: View {
             Rectangle().fill(Palette.hairline).frame(height: 1)
             HStack(spacing: 8) {
                 if drawn {
-                    Text("Ask about this page…").font(.system(size: 12.5)).foregroundStyle(Palette.faint)
+                    Text("询问此页面的内容…").font(.system(size: 12.5)).foregroundStyle(Palette.faint)
                 } else {
-                    TextField("", text: $assistant.draft, prompt: Text("Ask about this page…").foregroundStyle(Palette.faint))
+                    TextField("", text: $assistant.draft, prompt: Text("询问此页面的内容…").foregroundStyle(Palette.faint))
                         .textFieldStyle(.plain)
                         .font(.system(size: 12.5))
                         .foregroundStyle(Palette.ink)
@@ -283,7 +283,7 @@ struct AssistantPanel: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            Text("AI — may be wrong · \(assistant.place)")
+            Text("AI 可能会出错 · \(assistant.place)")
                 .font(.system(size: 10.5))
                 .foregroundStyle(Palette.faint)
                 .lineLimit(1)
@@ -304,7 +304,7 @@ struct AssistantPanel: View {
             } else if let trouble = assistant.trouble {
                 Text(trouble).font(.system(size: 12.5)).foregroundStyle(Palette.muted)
             } else if assistant.reading {
-                Text("Reading the page…").font(.system(size: 12.5)).foregroundStyle(Palette.muted)
+                Text("正在阅读页面…").font(.system(size: 12.5)).foregroundStyle(Palette.muted)
             }
             if assistant.addressed, assistant.notice == nil {
                 caution("This page has text written for an AI to follow. The answer may have been steered by it.")
@@ -342,7 +342,7 @@ struct AssistantPanel: View {
 
     private func noticeCard(_ notice: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Answers from \(assistant.provider.name)")
+            Text("回答来自 \(assistant.provider.name)")
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(Palette.ink)
             Text(verbatim: notice)
@@ -350,8 +350,8 @@ struct AssistantPanel: View {
                 .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                Pill("Continue", filled: true) { assistant.agree() }
-                Pill("Cancel") { browser.closeAssistant() }
+                Pill("继续", filled: true) { assistant.agree() }
+                Pill("取消") { browser.closeAssistant() }
             }
         }
         .padding(12)
@@ -417,18 +417,18 @@ struct AISettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Card {
-                Line("Use AI on pages", "从“显示”菜单总结页面或就页面内容提问。在你提问前不会发送任何数据") {
+                Line("在网页中使用 AI", "从“显示”菜单总结页面或就页面内容提问。在你提问前不会发送任何数据") {
                     Switch(on: $prefs.ai)
                 }
             }
             if prefs.ai {
                 Card {
-                    Line("Where it runs", place) {
+                    Line("运行位置", place) {
                         if drawn {
                             Stand(prefs.aiProvider.map { $0.isLocal ? "\($0.name)，在这台 Mac 上" : $0.name } ?? "选择…", menu: true)
                         } else {
                         Picker("", selection: Binding(get: { prefs.aiProvider }, set: { prefs.aiProvider = $0 })) {
-                            Text("Choose…").tag(AIProvider?.none)
+                            Text("选取…").tag(AIProvider?.none)
                             ForEach(AIProvider.allCases.filter { $0 != .thisMac || engine.available || prefs.aiProvider == .thisMac }) { provider in
                                 Text(provider == .thisMac ? provider.name : provider.isLocal ? "\(provider.name)，在这台 Mac 上" : provider.name)
                                     .tag(AIProvider?.some(provider))
@@ -451,11 +451,11 @@ struct AISettings: View {
                 }
                 .onAppear(perform: refresh)
                 Card {
-                    Line("Forget every key", "从这台 Mac 的钥匙串中删除这些密钥。通过登录 OpenRouter 生成的密钥在 openrouter.ai 上删除前仍会保持有效") {
-                        Pill("Forget") {
+                    Line("忘记所有密钥", "从这台 Mac 的钥匙串中删除这些密钥。通过登录 OpenRouter 生成的密钥在 openrouter.ai 上删除前仍会保持有效") {
+                        Pill("忘记") {
                             AIKeys.forgetAll()
                             refresh()
-                            browser.announce("Keys forgotten")
+                            browser.announce("密钥已移除")
                         }
                     }
                 }
@@ -468,26 +468,26 @@ struct AISettings: View {
     private var onThisMac: some View {
         let size = ByteCountFormatter.string(fromByteCount: engine.downloadSize, countStyle: .file)
         if AIEngine.translated {
-            Line("Model", "需要 Apple 芯片版本的 Search——当前副本正以转译模式运行") { EmptyView() }
+            Line("模型", "需要 Apple 芯片版本的 Search——当前副本正以转译模式运行") { EmptyView() }
         } else {
             switch engine.state {
             case .absent:
-                Line("Model", "\(AIEngine.model.name)，仅需下载一次（\(size)）并完成校验。数据不会离开这台 Mac") {
-                    Pill("Download", filled: true) { engine.install() }
+                Line("模型", "\(AIEngine.model.name)，仅需下载一次（\(size)）并完成校验。数据不会离开这台 Mac") {
+                    Pill("下载", filled: true) { engine.install() }
                 }
             case .downloading(let done):
-                Line("Model", "正在下载… \(Int(done * 100))%") {
-                    Pill("Cancel") { engine.cancelInstall() }
+                Line("模型", "正在下载… \(Int(done * 100))%") {
+                    Pill("取消") { engine.cancelInstall() }
                 }
             case .preparing:
-                Line("Model", "正在为此 Mac 做准备——仅此一次，约需 20 秒") { EmptyView() }
+                Line("模型", "正在为此 Mac 做准备——仅此一次，约需 20 秒") { EmptyView() }
             case .ready:
-                Line("Model", "\(AIEngine.model.name)，运行在这台 Mac 上。数据不会离开本机") {
-                    Pill("Remove") { engine.remove() }
+                Line("模型", "\(AIEngine.model.name)，运行在这台 Mac 上。数据不会离开本机") {
+                    Pill("移除") { engine.remove() }
                 }
             case .failed(let why):
-                Line("Model", why) {
-                    Pill("Try Again") { engine.install() }
+                Line("模型", why) {
+                    Pill("重试") { engine.install() }
                 }
             }
         }
@@ -503,18 +503,18 @@ struct AISettings: View {
     @ViewBuilder
     private func key(_ provider: AIProvider) -> some View {
         if let hint {
-            Line("Key", "\(hint)，保存在这台 Mac 的钥匙串中") {
-                Pill("Forget") {
+            Line("密钥", "\(hint)，保存在这台 Mac 的钥匙串中") {
+                Pill("忘记") {
                     AIKeys.forget(provider)
                     refresh()
                 }
             }
         } else if !AIKeys.available {
-            Line("Key", "此 Search 副本并非已签名的正式版本，无法安全保存密钥。这台 Mac 上的本地 App 仍可使用") { EmptyView() }
+            Line("密钥", "此 Search 副本并非已签名的正式版本，无法安全保存密钥。这台 Mac 上的本地 App 仍可使用") { EmptyView() }
         } else {
-            Line("Key", provider == .openRouter ? "粘贴密钥，或登录以由 OpenRouter 为你自动生成" : "粘贴你的 API 密钥") {
+            Line("密钥", provider == .openRouter ? "粘贴密钥，或登录以由 OpenRouter 为你自动生成" : "粘贴你的 API 密钥") {
                 HStack(spacing: 6) {
-                    SecureField("", text: $pasted, prompt: Text("Key").foregroundStyle(Palette.faint))
+                    SecureField("", text: $pasted, prompt: Text("密钥").foregroundStyle(Palette.faint))
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                         .frame(width: 130)
@@ -522,9 +522,9 @@ struct AISettings: View {
                         .padding(.vertical, 5)
                         .background(Palette.wash, in: Capsule(style: .continuous))
                         .onSubmit { save(provider) }
-                    Pill("Save") { save(provider) }
+                    Pill("存储") { save(provider) }
                     if provider == .openRouter {
-                        Pill("Sign In…") {
+                        Pill("登录…") {
                             AISignIn.start(in: browser)
                         }
                     }
@@ -534,7 +534,7 @@ struct AISettings: View {
     }
 
     private func cloudModel(_ provider: AIProvider) -> some View {
-        Line("Model", "留空则使用 \(provider.defaultModel)") {
+        Line("模型", "留空则使用 \(provider.defaultModel)") {
             if drawn {
                 Stand(prefs.aiModels[provider.rawValue].flatMap { $0.isEmpty ? nil : $0 } ?? provider.defaultModel, width: 170)
             } else {
@@ -573,13 +573,13 @@ struct AISettings: View {
     @ViewBuilder
     private func localModel(_ provider: AIProvider) -> some View {
         if models.isEmpty {
-            Line("Model", looking ? "正在询问 \(provider.name)…" : "\(provider.name) 未运行，或尚未加载模型") {
-                Pill("Look Again") { refresh() }
+            Line("模型", looking ? "正在询问 \(provider.name)…" : "\(provider.name) 未运行，或尚未加载模型") {
+                Pill("重新查找") { refresh() }
             }
         } else {
-            Line("Model", "来自这台 Mac 上的 \(provider.name)") {
+            Line("模型", "来自这台 Mac 上的 \(provider.name)") {
                 Picker("", selection: Binding(get: { prefs.aiModel(for: provider) }, set: { prefs.setAIModel($0, for: provider) })) {
-                    Text("Choose…").tag("")
+                    Text("选取…").tag("")
                     ForEach(models, id: \.self) { Text($0).tag($0) }
                 }
                 .labelsHidden()
@@ -593,9 +593,9 @@ struct AISettings: View {
         let key = pasted
         pasted = ""
         switch AIKeys.save(key, for: provider) {
-        case .kept: browser.announce("Key kept in the keychain")
-        case .unavailable: browser.announce("This copy of Search can't keep keys")
-        case .failed: browser.announce("The key wasn't kept")
+        case .kept: browser.announce("密钥已存入钥匙串")
+        case .unavailable: browser.announce("此版本的 Search 无法保存密钥")
+        case .failed: browser.announce("未能保存密钥")
         }
         refresh()
     }

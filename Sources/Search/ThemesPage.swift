@@ -7,6 +7,10 @@ struct ThemesPage: View {
     /// The family on show. A family with nothing chosen yet (an image not
     /// picked) can be on show without being on the wall.
     @State private var family: HomeTheme.Family
+    /// How wide the preview is, as wide as the page allows, for the
+    /// families' picker and the cards. Not measured around the picker,
+    /// whose segments would hold it wide.
+    @State private var width: CGFloat = 0
 
     init(prefs: Preferences) {
         self.prefs = prefs
@@ -15,35 +19,27 @@ struct ThemesPage: View {
 
     private let thumb = CGSize(width: 160, height: 100)
     private let columns = Array(repeating: GridItem(.fixed(160 + 6), spacing: 14, alignment: .top), count: 3)
+    /// Where the page is too narrow for three, as many as fit.
+    private let fewer = [GridItem(.adaptive(minimum: 160 + 6, maximum: 160 + 6), spacing: 14, alignment: .top)]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             mock
 
-            Picker("", selection: Binding(get: { family }, set: choose)) {
-                ForEach(HomeTheme.Family.allCases) { Text($0.title).tag($0) }
+            // A pop-up where the four segments would run off the card. By the preview's width (see
+            // mock): the segments' ideal width counts each as the widest.
+            Group {
+                if width >= 470 {
+                    families.pickerStyle(.segmented)
+                } else {
+                    families.pickerStyle(.menu).fixedSize()
+                }
             }
-            .labelsHidden()
-            .pickerStyle(.segmented)
 
             switch family {
             case .off:
-                Text("The blank tab stays plain.")
+                Text("空白标签页将保持纯色。")
                     .font(.system(size: 12)).foregroundStyle(Palette.muted)
-            case .wall:
-                grid(HomeTheme.walls.map { theme in
-                    card(theme.title, on: prefs.homeTheme == theme, preview: preview(theme)) { prefs.homeTheme = theme }
-                })
-            case .stickers:
-                grid(StickerPack.allCases.map { pack in
-                    var t = prefs.homeTuning
-                    t.pack = pack
-                    return card(pack.title, on: prefs.homeTheme == .stickers && prefs.homeTuning.pack == pack,
-                                preview: preview(.stickers, t)) {
-                        prefs.homeTuning.pack = pack
-                        prefs.homeTheme = .stickers
-                    }
-                })
             case .solid:
                 solid
             case .gradient:
@@ -52,16 +48,18 @@ struct ThemesPage: View {
                 image
             }
 
-            if family == .wall || family == .stickers {
-                Toggle("随机切换：每天更换一张", isOn: $prefs.homeShuffle)
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 12))
-            }
-
             if family != .off && (family != .image || HomeBackground.load(prefs.homeThemeImage) != nil) {
                 sliders
+                behindSwitch
             }
         }
+    }
+
+    private var families: some View {
+        Picker("", selection: Binding(get: { family }, set: choose)) {
+            ForEach(HomeTheme.Family.allCases) { Text($0.title).tag($0) }
+        }
+        .labelsHidden()
     }
 
     // MARK: - the live preview
@@ -76,18 +74,23 @@ struct ThemesPage: View {
         return ZStack {
             Palette.ground
             if prefs.homeTheme != .off {
-                HomeBackground(theme: prefs.homeTheme, tuning: prefs.homeTuning, image: prefs.homeThemeImage,
-                               shuffle: prefs.homeShuffle)
+                HomeBackground(theme: prefs.homeTheme, tuning: prefs.homeTuning, image: prefs.homeThemeImage)
             }
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(Palette.ground)
                 .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
-                .overlay(Text("Search or enter address")
+                .overlay(Text("搜索或输入地址")
                     .font(.system(size: 11)).foregroundStyle(Palette.muted))
                 .frame(width: 220, height: 30)
             tabs(side: side, right: right)
         }
-        .frame(width: size.width, height: size.height)
+        .frame(maxWidth: size.width) // Narrower where the page is
+        .frame(height: size.height)
+        .background(GeometryReader { box in
+            Color.clear
+                .onAppear { width = box.size.width }
+                .onChange(of: box.size.width) { _, now in width = now }
+        })
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
         .accessibilityHidden(true)
@@ -96,6 +99,9 @@ struct ThemesPage: View {
     @ViewBuilder
     private func tabs(side: Bool, right: Bool) -> some View {
         let bar = RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.muted.opacity(0.35))
+        let fill = prefs.homeThemeBehindSidebar
+            ? Palette.ground.opacity(HomeBackground.chromeTint)
+            : Palette.ground
         if side {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(0..<4, id: \.self) { _ in bar.frame(height: 8) }
@@ -104,7 +110,10 @@ struct ThemesPage: View {
             .padding(10)
             .frame(width: 70)
             .frame(maxHeight: .infinity)
-            .background(Palette.ground.opacity(0.55))
+            .background(fill)
+            .overlay(alignment: right ? .leading : .trailing) {
+                Rectangle().fill(Palette.hairline).frame(width: 1)
+            }
             .frame(maxWidth: .infinity, alignment: right ? .trailing : .leading)
         } else {
             HStack(spacing: 6) {
@@ -114,7 +123,10 @@ struct ThemesPage: View {
             .padding(.horizontal, 10)
             .frame(height: 26)
             .frame(maxWidth: .infinity)
-            .background(Palette.ground.opacity(0.55))
+            .background(fill)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Palette.hairline).frame(height: 1)
+            }
             .frame(maxHeight: .infinity, alignment: .top)
         }
     }
@@ -138,7 +150,8 @@ struct ThemesPage: View {
     }
 
     private func grid(_ cards: [some View]) -> some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+        LazyVGrid(columns: width >= 470 ? columns : fewer, // Wraps when narrow
+                   alignment: .leading, spacing: 14) {
             ForEach(cards.indices, id: \.self) { cards[$0] }
         }
     }
@@ -228,7 +241,7 @@ struct ThemesPage: View {
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
             VStack(alignment: .leading, spacing: 8) {
-                Pill("Choose Image…") {
+                Pill("选取图片…") {
                     // Cancelled, or not copied: what was there stays.
                     guard let kept = HomeTheme.choose() else { return }
                     let old = prefs.homeThemeImage
@@ -237,13 +250,13 @@ struct ThemesPage: View {
                     prefs.homeTheme = .custom
                 }
                 if prefs.homeThemeImage != nil {
-                    Pill("Remove") {
+                    Pill("移除") {
                         HomeTheme.forget(prefs.homeThemeImage)
                         prefs.homeThemeImage = nil
                         if prefs.homeTheme == .custom { prefs.homeTheme = .off }
                     }
                 }
-                Text("A copy is kept inside Search.")
+                Text("副本会存储在 Search 中。")
                     .font(.system(size: 11)).foregroundStyle(Palette.muted)
             }
         }
@@ -257,17 +270,24 @@ struct ThemesPage: View {
             ThemeSlider(title: "强度", value: prefs.homeTuning.intensity * 100, range: 0...100, unit: "%") {
                 prefs.homeTuning.intensity = $0 / 100
             }
-            if prefs.homeTheme == .stickers {
-                ThemeSlider(title: "密度", value: prefs.homeTuning.density * 100, range: 0...100, unit: "%") {
-                    prefs.homeTuning.density = $0 / 100
-                }
-            }
-            if prefs.homeTheme == .stickers {
-                ThemeSlider(title: "缩放", value: prefs.homeTuning.scale * 100, range: 0...100, unit: "%") {
-                    prefs.homeTuning.scale = $0 / 100
-                }
-            }
         }
+    }
+
+    private var behindSwitch: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("在标签页后方显示")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Palette.ink)
+                Text("在空白标签页上，将背景延伸至边栏或标签栏后方。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Palette.muted)
+            }
+            Spacer(minLength: 8)
+            Switch(on: $prefs.homeThemeBehindSidebar)
+        }
+        .frame(maxWidth: 480)
+        .padding(.top, 2)
     }
 }
 

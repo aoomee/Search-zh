@@ -38,7 +38,7 @@ struct FindBar: View {
         HStack(spacing: 6) {
             ZStack(alignment: .leading) {
                 if browser.needle.isEmpty {
-                    Text("Find on page")
+                    Text("在页面上查找")
                         .foregroundStyle(Palette.ink.opacity(0.3))
                 }
                 TextField("", text: $browser.needle)
@@ -47,7 +47,7 @@ struct FindBar: View {
                     .accessibilityLabel("在页面中查找")
                     .accessibilityHint("输入文本以搜索此页面。按 Return 键查找下一个匹配项。")
                     .focused($focused)
-                    .onSubmit { browser.look(forward: true) }
+                    .onSubmit { browser.look(forward: FindBar.forward(NSApp.currentEvent)) }
             }
             .font(.system(size: 12.5))
             .frame(width: fieldWidth)
@@ -120,6 +120,13 @@ struct FindBar: View {
         .animation(Motion.quick, value: browser.missed)
         .onAppear(perform: focus)
         .onChange(of: browser.findFocus) { _, _ in focus() }
+    }
+
+    /// Return goes to the next match and ⇧Return to the one before, as in
+    /// Safari (#1873): the field's submit doesn't say which, the key that
+    /// sent it does.
+    static func forward(_ event: NSEvent?) -> Bool {
+        !(event?.modifierFlags.contains(.shift) ?? false)
     }
 
     /// Into the field, and once more a moment later if it didn't take: as

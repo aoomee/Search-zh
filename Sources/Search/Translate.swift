@@ -1076,7 +1076,7 @@ struct TranslateMenu: View {
                 }
                 .padding(6)
                 Divider().overlay(Palette.hairline)
-                Text("Translated on this Mac. Nothing is sent anywhere.")
+                Text("在此 Mac 上完成翻译，不会向外发送任何内容。")
                     .font(.system(size: 10.5))
                     .foregroundStyle(Palette.faint)
                     .padding(.horizontal, 16)
@@ -1117,8 +1117,8 @@ struct TranslateLanguageList: View {
     var body: some View {
         ForEach(prefs.translateAlways.sorted(), id: \.self) { code in
             Rule()
-            Line("Always translate \(PageTranslator.name(code))", "\(PageTranslator.name(code))页面将在打开时自动翻译") {
-                Pill("Remove") { prefs.translateAlways.remove(code) }
+            Line("始终翻译\(PageTranslator.name(code))", "\(PageTranslator.name(code))页面将在打开时自动翻译") {
+                Pill("移除") { prefs.translateAlways.remove(code) }
             }
         }
     }
@@ -1131,7 +1131,7 @@ struct TranslateTargetPicker: View {
 
     var body: some View {
         Picker("翻译语言", selection: $prefs.translateTarget) {
-            Text("System Default").tag("")
+            Text("系统默认").tag("")
             if !prefs.translateTarget.isEmpty && !languages.contains(prefs.translateTarget) {
                 Text(PageTranslator.name(prefs.translateTarget)).tag(prefs.translateTarget)
             }

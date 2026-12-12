@@ -149,13 +149,14 @@ struct SpaceGradient: Codable, Equatable, Hashable {
 /// keeping their step from whatever ground they land on. Checked against
 /// the worst colours in SpaceGradientTests.
 enum SpaceStrength: String, CaseIterable, Codable, Hashable {
-    case subtle, rich, vivid
+    case subtle, rich, vivid, bold
 
     var name: String {
         switch self {
         case .subtle: return "柔和"
         case .rich: return "浓郁"
         case .vivid: return "鲜明"
+        case .bold: return "浓郁"
         }
     }
 
@@ -173,6 +174,8 @@ enum SpaceStrength: String, CaseIterable, Codable, Hashable {
         case .subtle: return dark ? Spaces.washDark : Spaces.washLight
         case .rich: return dark ? 0.22 : 0.18
         case .vivid: return dark ? 0.40 : 0.30
+        // As Arc paints a space: the colour itself, not a tint of it.
+        case .bold: return dark ? 0.72 : 0.86
         }
     }
 
@@ -186,6 +189,8 @@ enum SpaceStrength: String, CaseIterable, Codable, Hashable {
             case .subtle: return (1, 0...1)
             case .rich: return (1.15, dark ? 0...0.72 : 0...1)
             case .vivid: return (1.3, dark ? 0.48...0.58 : 0.62...1)
+            // Light enough for black ink in a light window, deep enough for white in a dark one.
+            case .bold: return (1.6, dark ? 0.40...0.52 : 0.66...0.82)
             }
         }()
         // No more chroma than the band allows a colour, however strong: a
@@ -202,6 +207,7 @@ enum SpaceStrength: String, CaseIterable, Codable, Hashable {
         case .subtle: return base
         case .rich: return base * 1.25
         case .vivid: return base * 1.5
+        case .bold: return base * 1.75
         }
     }
 }
@@ -365,6 +371,9 @@ extension EnvironmentValues {
 struct GradientWash: View {
     let gradient: SpaceGradient
     let strength: SpaceStrength
+    /// The share of its strength it is drawn at: less while a swipe mixes
+    /// it with another space's look (WashCrossfade).
+    var weight: Double = 1
     @Environment(\.washRoom) private var room
     @Environment(\.colorScheme) private var scheme
 
@@ -374,11 +383,11 @@ struct GradientWash: View {
             let dark = scheme == .dark
             ZStack {
                 LinearGradient(stops: gradient.stops(strength: strength, dark: dark), startPoint: ends.start, endPoint: ends.end)
-                    .opacity(strength.opacity(dark: dark))
+                    .opacity(strength.opacity(dark: dark) * weight)
                 if gradient.grain {
                     Image(nsImage: Grain.tile)
                         .resizable(resizingMode: .tile)
-                        .opacity(strength.grain(dark: dark))
+                        .opacity(strength.grain(dark: dark) * weight)
                 }
             }
         }
@@ -620,7 +629,7 @@ struct SpaceLookPicker: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9, weight: .semibold))
                             .rotationEffect(.degrees(customOpen ? 90 : 0))
-                        Text("Custom gradient")
+                        Text("自定义渐变")
                             .font(.system(size: 11, weight: .medium))
                         if choice == .custom {
                             Circle().fill(Palette.ink.opacity(0.7)).frame(width: 5, height: 5)
@@ -641,40 +650,43 @@ struct SpaceLookPicker: View {
     // MARK: pieces
 
     /// The space's icon on its look, as large as the eye needs to see which
-    /// it is, and the look's name.
+    /// it is, and the look's name. The look as the window wears it: the
+    /// column's ground under the colour at the space's strength, or the
+    /// glass's tint at its transparency. The colour itself at full, it read
+    /// far brighter than the column turned out, above all in dark mode
+    /// (idea 1040); the dots below still show the hues to pick from.
     private var preview: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let none = choice == .none
         return ZStack(alignment: .bottomLeading) {
-            switch choice {
-            case .none: shape.fill(Palette.hover)
-            case .colour(let colour): shape.fill(Spaces.colours[colour])
-            case .preset, .custom:
-                let ends = shownGradient.points(frame: CGRect(x: 0, y: 0, width: 1, height: 1), room: .zero)
-                shape.fill(LinearGradient(stops: shownGradient.stops(), startPoint: ends.start, endPoint: ends.end))
-                    .overlay {
-                        if shownGradient.grain {
-                            Image(nsImage: Grain.tile).resizable(resizingMode: .tile).opacity(0.10).clipShape(shape)
-                        }
-                    }
+            shape.fill(browser.glassy || browser.asCards ? Palette.frame : Palette.ground)
+            if !none {
+                if browser.glassy {
+                    PickerGlassTint(look: space.look, clear: browser.prefs.glassClear)
+                        .clipShape(shape)
+                } else {
+                    SpaceWash(look: space.look)
+                        .clipShape(shape)
+                }
             }
             Image(systemName: space.symbol)
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(choice == .none ? Palette.muted : Color.white)
-                .shadow(color: .black.opacity(choice == .none ? 0 : 0.18), radius: 2, y: 1)
+                .foregroundStyle(none ? Palette.muted : Palette.ink)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             Text(space.lookName)
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(choice == .none ? Palette.muted : Color.white.opacity(0.92))
-                .shadow(color: .black.opacity(choice == .none ? 0 : 0.18), radius: 2, y: 1)
+                .foregroundStyle(Palette.muted)
                 .padding(.horizontal, 10)
                 .padding(.bottom, 8)
         }
+        .environment(\.washStrength, space.washStrength)
+        .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 1))
         .frame(height: 76)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(space.name): \(space.lookName)")
     }
 
-    /// Subtle, Rich or Vivid, for the colour and the gradient alike, in
+    /// Subtle, Rich, Vivid or Bold, for the colour and the gradient alike, in
     /// the same small segmented row as the gradient's directions. With no
     /// colour there is nothing to strengthen: shown, but not to be had.
     private var strengthControl: some View {
@@ -775,7 +787,7 @@ struct SpaceLookPicker: View {
             // On glass the glass's own Grain, above, is the grain there is.
             if !browser.glassy {
                 HStack {
-                    Text("Grain").font(.system(size: 12)).foregroundStyle(Palette.ink)
+                    Text("颗粒感").font(.system(size: 12)).foregroundStyle(Palette.ink)
                     Spacer()
                     Toggle("颗粒感", isOn: Binding(get: { gradient.grain }, set: { on in browser.editGradient(id) { $0.grain = on } }))
                         .toggleStyle(.switch)
@@ -814,6 +826,31 @@ struct SpaceLookPicker: View {
         guard let lab = OKLab(hex: hex) else { return .gray }
         let (r, g, b) = lab.srgb
         return Color(.sRGB, red: r, green: g, blue: b)
+    }
+}
+
+/// The glass's tint as GlassGround lays it, for the picker's preview: the
+/// colour or gradient, toned at the strength, at what Transparency leaves.
+private struct PickerGlassTint: View {
+    let look: SpaceLook?
+    let clear: Double
+    @Environment(\.washStrength) private var strength
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        Group {
+            switch look {
+            case .colour(let colour)?:
+                Spaces.toned(colour, strength, dark: dark)
+            case .gradient(let gradient)?:
+                let ends = gradient.points(frame: CGRect(x: 0, y: 0, width: 1, height: 1), room: .zero)
+                LinearGradient(stops: gradient.stops(strength: strength, dark: dark), startPoint: ends.start, endPoint: ends.end)
+            case nil:
+                Color.clear
+            }
+        }
+        .opacity((1 - clear) * GlassGround.mostTint)
     }
 }
 

@@ -116,6 +116,9 @@ struct KeyCombo: Codable, Hashable {
     /// Escape with anything. Not ours to give, and so never taken from the
     /// Mac. Tab with ⌃ or ⌥ is a key like another: ⌃Tab is the recent-tabs
     /// switcher's until it is given to something else, as in Arc.
+    /// ⌘Space is yours to give to one of Search's commands once Spotlight
+    /// lets go of it (#1956): while Spotlight has it, macOS takes it first
+    /// and Search never sees it. Never an extension's (isBrowserOnly).
     static func isReserved(_ combo: KeyCombo) -> Bool {
         let system: Set<KeyCombo> = [
             KeyCombo("q"), KeyCombo("q", option: true), KeyCombo("q", control: true),
@@ -123,7 +126,7 @@ struct KeyCombo: Codable, Hashable {
             KeyCombo("h"), KeyCombo("h", option: true), KeyCombo("m"), KeyCombo("m", option: true),
             KeyCombo("c"), KeyCombo("v"), KeyCombo("x"), KeyCombo("a"), KeyCombo("z"), KeyCombo("z", shift: true),
             KeyCombo("`"), KeyCombo("`", shift: true), KeyCombo("f", control: true),
-            KeyCombo("space"), KeyCombo("space", command: false, control: true),
+            KeyCombo("space", command: false, control: true),
             KeyCombo("space", option: true), KeyCombo("space", command: false, option: true, control: true),
         ]
         if system.contains(combo) || combo.key == "escape" { return true }
@@ -142,10 +145,22 @@ struct KeyCombo: Codable, Hashable {
     /// What is held with the top row to pick a tab: ⌘, or ⌃ with spaces on ⌘.
     static var tabNumberModifier: NSEvent.ModifierFlags { spacesOnCommand ? .control : .command }
 
-    /// Whether the tabs' numbers should show: their modifier held, alone
-    /// or with others, as ⌘ always was.
+    /// Whether the tabs' numbers should show while their modifier is held.
     static func holdsTabNumbers(_ flags: NSEvent.ModifierFlags) -> Bool {
-        flags.contains(tabNumberModifier)
+        holdsNumbers(tabNumberModifier, in: flags)
+    }
+
+    /// What is held with the top row to go to a space: ⌃, or ⌘ with spaces on ⌘.
+    static var spaceNumberModifier: NSEvent.ModifierFlags { spacesOnCommand ? .command : .control }
+
+    /// Whether the spaces' numbers should show while their modifier is held (idea 1451).
+    static func holdsSpaceNumbers(_ flags: NSEvent.ModifierFlags) -> Bool {
+        holdsNumbers(spaceNumberModifier, in: flags)
+    }
+
+    private static func holdsNumbers(_ modifier: NSEvent.ModifierFlags, in flags: NSEvent.ModifierFlags) -> Bool {
+        // Clear the hints before macOS takes the screenshot key, including ⌃ for copying to the clipboard.
+        flags.contains(modifier) && !flags.contains([.command, .shift])
     }
 
     /// The tab numbers as menus write them: "⌘1–⌘9", or "⌃1–⌃9".
@@ -163,11 +178,13 @@ struct KeyCombo: Codable, Hashable {
     }
 
     /// Keys an extension never has, wherever Search's own commands are:
-    /// closing, and opening a tab or a window, as Chrome keeps them. Yours
-    /// to move among Search's commands, not to give to an extension.
+    /// closing, and opening a tab or a window, as Chrome keeps them, and
+    /// Spotlight's ⌘Space. Yours to move among Search's commands, not to
+    /// give to an extension.
     static func isBrowserOnly(_ combo: KeyCombo) -> Bool {
         [KeyCombo("w"), KeyCombo("w", shift: true), KeyCombo("w", option: true),
-         KeyCombo("t"), KeyCombo("t", shift: true), KeyCombo("n"), KeyCombo("n", shift: true)].contains(combo)
+         KeyCombo("t"), KeyCombo("t", shift: true), KeyCombo("n"), KeyCombo("n", shift: true),
+         KeyCombo("space")].contains(combo)
     }
 }
 
@@ -189,6 +206,18 @@ struct Command: Identifiable {
             case .history: return "历史记录"
             }
         }
+    }
+
+    /// Settings › Shortcuts' search: by name, by key as the menus write it
+    /// ("tab" and "⌘T" both find New Tab), or by the menu it sits in, so
+    /// "bookmark" finds Add This Page too (#2134).
+    func found(by hunt: String, key: KeyCombo?) -> Bool {
+        let words = hunt.trimmingCharacters(in: .whitespaces)
+        guard !words.isEmpty else { return true }
+        let display = key?.display ?? ""
+        return title.localizedCaseInsensitiveContains(words)
+            || section.rawValue.localizedCaseInsensitiveContains(words)
+            || display.localizedCaseInsensitiveContains(words.replacingOccurrences(of: " ", with: ""))
     }
 
     let id: String
@@ -233,6 +262,9 @@ struct Command: Identifiable {
         Command("file.closeTab", "关闭标签页", .file, KeyCombo("w")) { $0.closeFront() },
         Command("file.closeWindow", "关闭窗口", .file, KeyCombo("w", shift: true)) { $0.closeWindow() },
         Command("file.import", "导入数据…", .file, nil) { $0.bringingIn = "" },
+        Command("file.exportSpaces", "导出空间…", .file, nil) { $0.exportSpaces() },
+        Command("file.exportBookmarks", "导出书签…", .file, nil) { $0.exportBookmarks() },
+        Command("file.exportHistory", "导出历史记录…", .file, nil) { $0.exportHistory() },
         Command("file.share", "共享…", .file, nil) { $0.share() },
         Command("file.savePage", "将页面存储为…", .file, nil) { $0.savePage() },
         Command("file.exportPDF", "导出为 PDF…", .file, nil) { $0.exportPDF() },
@@ -252,14 +284,22 @@ struct Command: Identifiable {
 
         Command("view.sidebar", "在边栏中显示标签页", .view, KeyCombo("s", shift: true)) { $0.toggleSidebar() },
         Command("view.fold", "隐藏边栏或标签栏", .view, KeyCombo("s")) { $0.toggleFold() },
+        // As Arc's View › Show Toolbar: the address row above the page, on or off.
+        Command("view.toolbar", "显示工具栏", .view, nil) { $0.prefs.toggleToolbar() },
+        Command(Command.floatingSidebar, "切换悬浮边栏", .view, nil) { $0.toggleFloatingSidebar() },
         // Every tab group of the space at once, as Arc's folders (⌥⌘[ and ⌥⌘],
         // beside ⌘[ and ⌘], which go back and forward).
         Command("view.foldGroups", "折叠所有标签页组", .view, KeyCombo("[", option: true)) { $0.foldAllGroups(true) },
         Command("view.unfoldGroups", "展开所有标签页组", .view, KeyCombo("]", option: true)) { $0.foldAllGroups(false) },
         Command("view.reload", "重新载入页面", .view, KeyCombo("r")) { $0.reload() },
         Command("view.reloadOrigin", "从源重新载入页面", .view, KeyCombo("r", option: true)) { $0.reload(fromOrigin: true) },
+        Command(SiteDataReload.command, SiteDataReload.title, .view, nil) { $0.clearSiteAndReload() },
         Command("view.reader", "阅读模式", .view, KeyCombo("r", shift: true)) { $0.toggleReader() },
         Command("view.float", "悬浮视频", .view, KeyCombo("p", shift: true)) { $0.toggleFloat() },
+        // Native always-on-top window level (#1974). No default key so nothing
+        // collides with existing shortcuts (⇧⌘T is Reopen Closed Tab); bindable
+        // in Settings › Shortcuts.
+        Command("view.alwaysOnTop", "窗口置顶", .view, nil) { $0.toggleAlwaysOnTop() },
         Command("view.sitePanel", "显示侧边面板", .view, nil) { $0.toggleSitePanel() },
         Command("view.dusk", "对此网站启用深色", .view, KeyCombo("d", shift: true)) { $0.toggleDusk() },
         Command("view.duskPause", "暂停深色模式", .view, KeyCombo("d", shift: true, option: true)) { $0.pauseDusk() },
@@ -277,6 +317,10 @@ struct Command: Identifiable {
         Command("view.inspector", "网页检查器", .view, KeyCombo("i", option: true)) { $0.toggleInspector() },
         Command("view.console", "JavaScript 控制台", .view, KeyCombo("j", option: true)) { $0.showConsole() },
         Command("view.inspect", "检查元素", .view, KeyCombo("c", option: true)) { $0.inspectElement() },
+        // Not ⌃D, Cra's: in a page's text field that deletes forward.
+        Command("view.developerMode", "开发者模式", .view, KeyCombo("i", shift: true, option: true)) {
+            $0.toggleDeveloperMode()
+        },
 
         Command("tabs.back", "后退", .tabs, KeyCombo("[")) { $0.back() },
         Command("tabs.forward", "前进", .tabs, KeyCombo("]")) { $0.forward() },
@@ -289,6 +333,11 @@ struct Command: Identifiable {
             $0.switchTabs(backwards: false)
         },
         Command("tabs.previous", "上一个标签页", .tabs, KeyCombo("[", shift: true)) { $0.step(-1) },
+        // A jump list of the tabs you were on, one press a step: no key of
+        // their own, so nothing changes for anyone who doesn't set one
+        // (⌃- and ⌃= are free).
+        Command("tabs.visitedBack", "上一个访问过的标签页", .tabs, nil) { $0.jumpTab(back: true) },
+        Command("tabs.visitedForward", "下一个访问过的标签页", .tabs, nil) { $0.jumpTab(back: false) },
         Command("tabs.search", "搜索标签页…", .tabs, KeyCombo("k")) { browser in
             browser.searchTabsKey()
         },
@@ -297,6 +346,14 @@ struct Command: Identifiable {
         Command("tabs.split", "分屏显示当前页面", .tabs, KeyCombo("n", option: true)) { browser in
             guard browser.prefs.splitView else { return }
             browser.splitKey()
+        },
+        // No key until you give one (#2182): one more empty page beside the
+        // one with the keys, up to four, and on a page alone a split as
+        // ⌥⌘N makes one. Given ⌥⌘N, a split grows to four rather than
+        // coming apart.
+        Command("tabs.addPane", "将页面添加到分屏视图", .tabs, nil) { browser in
+            guard browser.prefs.splitView else { return }
+            browser.addPaneKey()
         },
         Command("tabs.focusLeftPane", "聚焦左侧页面", .tabs, KeyCombo("left", control: true)) { browser in
             guard browser.prefs.splitView else { return }
@@ -339,6 +396,16 @@ struct Command: Identifiable {
         Command("tabs.closeOthers", "关闭其他标签页", .tabs, nil) { browser in
             if let tab = browser.active { browser.closeOthers(but: tab) }
         },
+        // No key until you give one: the right-click menu's, for the tab in
+        // front, so a key can be given in Settings › Shortcuts.
+        Command("tabs.closeBelow", "关闭下方标签页", .tabs, nil) { browser in
+            if let tab = browser.active { browser.closeTabsBelow(tab) }
+        },
+        Command("tabs.closeAbove", "关闭上方的标签页", .tabs, nil) { browser in
+            if let tab = browser.active { browser.closeTabsAbove(tab) }
+        },
+        // No key until you give one, as Pin Tab (#1790).
+        Command("tabs.sleep", "使标签页休眠", .tabs, nil) { $0.sleepFront() },
         Command("tabs.mute", "停止标签页声音", .tabs, KeyCombo("m", shift: true)) { $0.pauseMedia() },
 
         Command("bookmarks.add", "添加当前页面", .bookmarks, KeyCombo("b", shift: true)) { $0.bookmarkCurrent() },
@@ -349,9 +416,13 @@ struct Command: Identifiable {
 
         Command("history.show", "显示历史记录…", .history, KeyCombo("y")) { $0.recalling = true },
         Command("history.downloads", "下载…", .history, KeyCombo("j", shift: true)) { $0.showDownloads() },
+        Command(Command.downloadsPanel, "切换下载侧面板", .history, nil) { browser in
+            guard !browser.isPopup else { return }
+            browser.toggleDownloadsPanel()
+        },
         Command("history.archive", "已归档标签页…", .history, nil) { $0.archiving = true },
         Command("history.clearData", "清除浏览数据…", .history, KeyCombo("delete", shift: true)) { $0.clearBrowsingData() },
-        Command("history.clear", "清除历史记录", .history, nil) { $0.clearHistory() },
+        Command("history.clear", "清除历史记录…", .history, nil) { $0.clearBrowsingData() },
     ] + (1...9).map { number in
         Command("spaces.\(number)", "空间 \(number)", .spaces,
                 KeyCombo(String(number), command: false, control: true)) { browser in
@@ -408,7 +479,34 @@ final class ShortcutStore: ObservableObject {
         // What the manifest asked for, while no key of Search's is in the
         // way: checked each time, so moving or resetting one of Search's
         // commands frees or takes an extension's key at once.
-        return manifest[id]?.key.flatMap { keepsFromExtensions($0) ? nil : $0 }
+        return manifest[id]?.key.flatMap { extensionKey(asking: $0, for: id) }
+    }
+
+    /// The key an extension's command gets for the one its manifest asks
+    /// for. A manifest's "Ctrl" is ⌘ on a Mac, as Chrome reads it and WebKit
+    /// with it: Raindrop.io's Ctrl+Shift+S asks for ⇧⌘S, Show Tabs in
+    /// Sidebar here, and kept from it, its Save page had no key at all —
+    /// neither ⇧⌘S nor the ⌃⇧S its manifest spells out did anything. When
+    /// Search or the Mac has the ⌘ key, the command gets the same key with ⌃
+    /// instead, as the manifest wrote it, if nobody has that one either.
+    ///
+    /// Only with ⇧ or ⌥ kept: a plain ⌃ letter (⌃A, ⌃E, ⌃K…) is how text
+    /// fields move and delete on a Mac, and an extension asking for Ctrl+A
+    /// must not take it from every field by accident. Nor when another
+    /// extension has the ⌃ key, set in Settings or asked for in its manifest,
+    /// or asks for the same ⌘ key and comes first by id: one key, one command.
+    func extensionKey(asking combo: KeyCombo, for id: String? = nil) -> KeyCombo? {
+        if !keepsFromExtensions(combo) { return combo }
+        guard combo.command, !combo.control, combo.shift || combo.option else { return nil }
+        var control = combo
+        control.command = false
+        control.control = true
+        if keepsFromExtensions(control) { return nil }
+        if let id {
+            if changed.contains(where: { $0.key != id && $0.key.hasPrefix("ext:") && $0.value.key == control }) { return nil }
+            if manifest.contains(where: { $0.key != id && ($0.value.key == control || ($0.value.key == combo && $0.key < id)) }) { return nil }
+        }
+        return control
     }
 
     func isChanged(_ id: String) -> Bool { changed[id] != nil }
@@ -502,8 +600,14 @@ final class ShortcutStore: ObservableObject {
         return nil
     }
 
-    /// `combo` for `id`, taken from whichever command had it.
+    /// `combo` for `id`, taken from whichever command had it. An
+    /// extension's command doesn't take a key WebKit refuses (see
+    /// KeyCombo.suitsExtensions).
     func assign(_ combo: KeyCombo, to id: String) {
+        if id.hasPrefix("ext:") && !combo.suitsExtensions {
+            NSSound.beep()
+            return
+        }
         if let other = owner(of: combo, except: id) { set(nil, for: other.id) }
         set(combo, for: id)
     }
@@ -539,9 +643,11 @@ final class ShortcutStore: ObservableObject {
     private func applied(_ id: String) {
         guard id.hasPrefix("ext:"), #available(macOS 15.4, *),
               let command = extensionCommands().first(where: { $0.id == id })?.command else { return }
-        let combo = key(for: id)
-        command.activationKey = combo?.key
-        command.modifierFlags = combo?.flags ?? []
+        // A key WebKit refuses it throws on, and with the key kept Search
+        // quit at every launch: such a key is never handed to it.
+        let combo = key(for: id), given = combo?.webKitKey
+        command.activationKey = given
+        command.modifierFlags = given == nil ? [] : combo?.flags ?? []
     }
 
     private func save() {
@@ -578,8 +684,9 @@ extension ShortcutStore {
     /// An extension just loaded: the keys it came with noted, and yours
     /// put in their place. A key its manifest asks for that is the Mac's,
     /// or that one of Search's commands has, it doesn't get — as in Chrome,
-    /// an extension never has a key the browser uses. Its command is left
-    /// without one, for you to give it one in Settings if you like.
+    /// an extension never has a key the browser uses. Its command gets the
+    /// same key with ⌃ for ⌘ if that one is free (extensionKey), else none,
+    /// for you to give it one in Settings › Keyboard & Mouse › Shortcuts.
     func adopt(_ context: WKWebExtensionContext, id ext: String) {
         for command in context.commands {
             let id = "ext:\(ext):\(command.id)"
@@ -593,6 +700,31 @@ extension ShortcutStore {
 }
 
 extension KeyCombo {
+    /// Whether WebKit takes it as an extension command's key (webKitKey).
+    var suitsExtensions: Bool { webKitKey != nil }
+
+    /// The key as WebKit's WKWebExtension.Command takes it, or nil for one
+    /// it refuses: WebKit asserts on anything but one letter or digit, a
+    /// comma, a full stop, a space, or the function-key characters of the
+    /// arrows, F1–F12, Insert, Delete (forward), Home, End, Page Up and Page
+    /// Down. Handed anything else, ";" or a key's name ("left") alike, it
+    /// throws, and with the key saved Search quit at every launch. Named
+    /// keys are written as WebKit's characters; Return, Tab, Escape and
+    /// Backspace ("delete" here) it has none for.
+    var webKitKey: String? {
+        let named: [String: Unicode.Scalar] = ["up": "\u{F700}", "down": "\u{F701}", "left": "\u{F702}", "right": "\u{F703}", "space": " "]
+        if let scalar = named[key] { return String(Character(scalar)) }
+        if key.count > 1, key.hasPrefix("f"), let n = Int(key.dropFirst()), (1...12).contains(n),
+           let scalar = Unicode.Scalar(0xF704 + n - 1) {
+            return String(Character(scalar))
+        }
+        guard key.unicodeScalars.count == 1, let c = key.unicodeScalars.first else { return nil }
+        if ("a"..."z").contains(c) || ("0"..."9").contains(c) || c == "," || c == "." || c == " " { return key }
+        // A key WebKit itself read from a manifest comes back as its character.
+        let functionKeys: [ClosedRange<UInt32>] = [0xF700...0xF703, 0xF704...0xF70F, 0xF727...0xF729, 0xF72B...0xF72D]
+        return functionKeys.contains { $0.contains(c.value) } ? key : nil
+    }
+
     /// An extension command's key, as WebKit holds it.
     init?(activation key: String?, flags: NSEvent.ModifierFlags) {
         guard let key, !key.isEmpty else { return nil }
@@ -613,8 +745,8 @@ extension KeyCombo {
 extension View {
     /// The command's key as it stands, or none (see ShortcutStore).
     @MainActor
-    func shortcut(_ id: String) -> some View {
-        keyboardShortcut(ShortcutStore.shared.key(for: id)?.swiftUI)
+    func shortcut(_ id: String?) -> some View {
+        keyboardShortcut(id.flatMap { ShortcutStore.shared.key(for: $0)?.swiftUI })
     }
 
     /// A button's tooltip with its command's key as it stands, "Downloads
@@ -659,10 +791,12 @@ extension ShortcutStore {
 extension Command {
     /// The recent-tabs switcher's id (⌃Tab unless changed).
     static let recentTabs = "tabs.recent"
+    static let downloadsPanel = "history.toggleDownloadsPanel"
+    static let floatingSidebar = "view.floatingSidebar"
 
     /// Split View's commands: with it off, not listed, and their keys go on
     /// to the page.
-    static let split: Set<String> = ["tabs.split", "tabs.focusLeftPane", "tabs.focusRightPane", "tabs.focusOtherPane",
+    static let split: Set<String> = ["tabs.split", "tabs.addPane", "tabs.focusLeftPane", "tabs.focusRightPane", "tabs.focusOtherPane",
                                      "tabs.swapSplit", "tabs.separateSplit"]
     /// The AI add-on's: with it off, not listed.
     static let ai: Set<String> = ["view.summarize", "view.ask"]

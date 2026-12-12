@@ -21,11 +21,7 @@ struct ShortcutsPage: View {
         if Command.archive.contains(command.id), prefs.tabLife == .never { return false }
         if Command.capture.contains(command.id), !prefs.capturesPages { return false }
         if Command.styles.contains(command.id), !prefs.sitesStyles { return false }
-        let words = hunt.trimmingCharacters(in: .whitespaces)
-        guard !words.isEmpty else { return true }
-        let key = store.key(for: command.id)?.display ?? ""
-        return command.title.localizedCaseInsensitiveContains(words)
-            || key.localizedCaseInsensitiveContains(words.replacingOccurrences(of: " ", with: ""))
+        return command.found(by: hunt, key: store.key(for: command.id))
     }
 
     /// The keys that pick a tab by its place: not a menu command, and not
@@ -49,12 +45,44 @@ struct ShortcutsPage: View {
             : "第 9 个为最后一个标签页。启用空间后，可改为切换空间"
     }
 
+    func singleKeys(matching query: String) -> [ModernKeys.Binding] {
+        guard prefs.singleKeyNavigation else { return [] }
+        let available = ModernKeys.availableKeys(in: browser)
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return ModernKeys.bindings.filter { binding in
+            guard binding.keys.contains(where: { available.contains($0.lowercased()) }) else { return false }
+            return words.isEmpty || binding.title.localizedCaseInsensitiveContains(words)
+                || binding.keys.contains { $0.localizedCaseInsensitiveContains(words) }
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Hunt(text: $hunt, prompt: "搜索命令或快捷键", focus: $hunting)
+            let singleKeys = singleKeys(matching: hunt)
+            if !singleKeys.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Caption("新增单键快捷键")
+                    let tabKey = store.key(for: "file.newTab")?.display ?? "无"
+                    let windowKey = store.key(for: "file.newWindow")?.display ?? "无"
+                    Text("按空格键或 / 在新标签页中搜索。“新建标签页”（\(tabKey)）和“新建窗口”（\(windowKey)）使用菜单快捷键。")
+                        .font(.callout)
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Card {
+                        ForEach(Array(singleKeys.enumerated()), id: \.element.keys) { index, binding in
+                            if index > 0 { Rule() }
+                            Line(binding.title) {
+                                FixedKey(text: binding.keys.joined(separator: " 或 "))
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+            }
             let found = Command.all.filter(shown)
             let numbers = numbersShown
-            if found.isEmpty, !numbers { Nothing("No command called that, or on that key") }
+            if found.isEmpty, !numbers, singleKeys.isEmpty { Nothing("找不到该名称或快捷键对应的命令") }
             ForEach(Command.Section.allCases, id: \.self) { section in
                 let commands = found.filter { $0.section == section }
                 let numbered = section == .tabs && numbers
@@ -76,8 +104,9 @@ struct ShortcutsPage: View {
                         }
                         if numbered {
                             if !commands.isEmpty { Rule() }
-                            Line("Tab 1 to 9", numbersNote) {
+                            Line("标签页 1 至 9", numbersNote) {
                                 FixedKey(text: KeyCombo.tabNumbers)
+                                    .help("在“设置 › 空间与固定标签页”中设置")
                             }
                         }
                     }
@@ -86,7 +115,7 @@ struct ShortcutsPage: View {
             }
             if #available(macOS 15.4, *) { extensionCommands }
             if store.anyChanged || prefs.peekClick != .shift, hunt.isEmpty {
-                Pill("Reset All to Defaults") {
+                Pill("全部恢复默认设置") {
                     store.resetAll()
                     prefs.peekClick = .shift
                 }
@@ -143,7 +172,6 @@ private struct FixedKey: View {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .strokeBorder(Palette.hairline, lineWidth: 1)
             )
-            .help("在“设置 › 空间与固定标签页”中设置")
     }
 }
 
@@ -236,7 +264,14 @@ private struct KeyBox: View {
         let other = store.owner(of: combo, except: id)
         store.assign(combo, to: id)
         stop()
-        if let other { browser.announce("\(combo.display) moved from \(other.title)") }
+        if let other { browser.announce("\(combo.display) 已从“\(other.title)”移至此处") }
+        // A key macOS keeps for itself, as Spotlight's ⌘Space, reaches
+        // Search only while macOS lets go of it (#1956): said, not refused.
+        if HotKey.usedByMacOS(code: event.keyCode, modifiers: HotKey.modifiers(of: combo)) {
+            browser.announce("macOS 也在使用 \(combo.display)，可在“系统设置 › 键盘 › 键盘快捷键”中更改")
+        } else if combo == KeyCombo("space") {
+            browser.announce("“聚焦”未占用 ⌘空格键时即可使用")
+        }
     }
 
     /// Why that key won't do, for a moment, still listening.

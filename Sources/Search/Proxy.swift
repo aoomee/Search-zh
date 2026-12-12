@@ -286,10 +286,17 @@ final class BrowserProxy: ObservableObject {
     /// Called where a store is made, not where one is read: `Store.websites`
     /// hands out WebKit's default store on every read, and attaching there
     /// meant hopping to the main actor inside a getter that is read off it.
+    ///
+    /// With no proxy, a store is left as WebKit makes it, with none: setting
+    /// even an empty list starts WebKit's network process, and Search at
+    /// rest on a new tab ran it for nothing (5.7 MB). `save` still reaches
+    /// every store attached here.
     func attach(_ store: WKWebsiteDataStore) {
         guard !stores.contains(store) else { return }
         stores.add(store)
-        store.proxyConfigurations = [value.configuration(password: password)].compactMap { $0 }
+        let configurations = [value.configuration(password: password)].compactMap { $0 }
+        guard !configurations.isEmpty || !store.proxyConfigurations.isEmpty else { return }
+        store.proxyConfigurations = configurations
     }
 
     func save(_ proposed: ProxySettingsValue, password: String) throws {
@@ -337,7 +344,7 @@ struct ProxySettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Line("Send everything through a proxy", draft.mode == .system ? "关闭：Search 跟随 Mac 的系统网络设置。" : note) {
+            Line("所有流量均通过代理", draft.mode == .system ? "关闭：Search 跟随 Mac 的系统网络设置。" : note) {
                 Picker("代理", selection: $draft.mode) {
                     ForEach(ProxySettingsValue.Mode.allCases) { Text($0.title).tag($0) }
                 }
@@ -360,7 +367,7 @@ struct ProxySettings: View {
             }
             if let validation = draft.validation { small(validation) }
             HStack(spacing: 10) {
-                Pill("Apply", filled: true) {
+                Pill("应用", filled: true) {
                     do {
                         try proxy.save(draft, password: password)
                         message = draft.mode == .system ? "已关闭代理。" : "已应用代理。重新载入页面即可通过代理访问。"

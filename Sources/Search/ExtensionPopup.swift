@@ -44,15 +44,38 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
 
     /// The popup's web view, while one is up — for the bench.
     var view: WKWebView? { web }
-
-    /// On screen now.
     var isUp: Bool { panel?.isVisible == true }
 
     /// Where the last popup was hung from, for the bench.
     private(set) var placement: [String: Any] = [:]
 
-    /// Each extension's stable popup size, so the next opening starts there.
-    private static var lastSize: [String: NSSize] = [:]
+    /// Each extension's popup size, so the next opening starts there, after
+    /// a relaunch too.
+    static var lastSize: [String: NSSize] {
+        get {
+            let kept = Store.settings.dictionary(forKey: "extensionPopupSizes") as? [String: [Double]] ?? [:]
+            return kept.compactMapValues { $0.count == 2 ? bounded(NSSize(width: $0[0], height: $0[1])) : nil }
+        }
+        set {
+            Store.settings.set(newValue.mapValues { [Double($0.width), Double($0.height)] }, forKey: "extensionPopupSizes")
+        }
+    }
+    /// A size within a popup's limits (25 × 25 to 800 × 600), or nil for
+    /// one that isn't a number: what is kept, or measured, is never trusted
+    /// to be one the popover may take.
+    static func bounded(_ size: NSSize) -> NSSize? {
+        guard size.width.isFinite, size.height.isFinite else { return nil }
+        return NSSize(width: min(800, max(25, size.width.rounded(.up))), height: min(600, max(25, size.height.rounded(.up))))
+    }
+
+    /// Forgotten with its extension.
+    static func forget(_ id: String) { lastSize[id] = nil }
+
+    var drawn: [String: Any] {
+        guard let stage else { return [:] }
+        return ["size": [Double(stage.bounds.width), Double(stage.bounds.height)], "shown": shown]
+    }
+
     private static let minStableWidth: CGFloat = 120
     private static let minStableHeight: CGFloat = 80
     private static let cornerRadius: CGFloat = 16
@@ -62,6 +85,13 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
     private var shown = false
     private var revealing = false
 
+    /// The window this extension's popup was opened from, while it is open.
+    func browser(for id: String) -> Browser? { extensionID == id ? page?.browser : nil }
+
+    /// The popup asking for the camera or microphone: asked on the card of
+    /// the window in front, named as the extension and remembered for it,
+    /// as for any of its pages (see Browser.askedForCapture) — never
+    /// WebKit's own dialog, and never without asking.
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
@@ -69,12 +99,23 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
         browser.askedForCapture(webView, origin: origin, frame: frame, type: type, decisionHandler: decisionHandler)
     }
 
+    /// navigator.permissions for the camera or microphone: what was answered
+    /// for the extension (Browser.extensionPermission, #2122).
+    @objc(_webView:queryPermission:forOrigin:completionHandler:)
+    func webView(_ webView: WKWebView, queryPermission name: String, forOrigin origin: WKSecurityOrigin,
+                 completionHandler: @escaping (WKPermissionDecision) -> Void) {
+        completionHandler(Browser.extensionPermission(name, origin: origin, in: webView))
+    }
+
+    /// Recording the screen from the popup: only Search's own call
+    /// (ExtensionCapture), never the extension's on its own.
     @objc(_webView:requestDisplayCapturePermissionForOrigin:initiatedByFrame:withSystemAudio:decisionHandler:)
     func displayCapture(_ web: WKWebView, origin: WKSecurityOrigin, frame: WKFrameInfo, systemAudio: Bool,
                         decisionHandler: @escaping (Int) -> Void) {
         decisionHandler(ExtensionCapture.shared.displayDecision(for: web))
     }
 
+    /// The popup as its extension's worker finds it in clients.matchAll().
     func client(of id: String) -> [String: Any]? {
         guard extensionID == id, let url = web?.url else { return nil }
         return ["id": "popup", "url": url.absoluteString, "visible": isUp, "focused": isUp && panel?.isKeyWindow == true]
@@ -91,7 +132,9 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
             ?? NSApp.mainWindow
             ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain && $0.frame.minX > -10_000 })
 
-        let initialSize = ExtensionPopup.lastSize[context.uniqueIdentifier] ?? NSSize(width: 340, height: 260)
+        let initialSize = ExtensionPopup.lastSize[context.uniqueIdentifier].flatMap { size in
+            size.width >= Self.minStableWidth && size.height >= Self.minStableHeight ? size : nil
+        } ?? NSSize(width: 340, height: 260)
 
         if let anchor, let win = anchor.window {
             let inWindow = anchor.convert(anchor.bounds, to: nil)
@@ -115,9 +158,10 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
             preferredEdge = .minY
         }
 
-        // Start WebKit at 25x25 inside an invisible panel so Chrome-style
-        // min-content sizing works without ever showing the 25x25 frame.
-        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 25, height: 25), configuration: configuration)
+        // A popup can choose its layout just once, from its starting height.
+        // Give it the full height Chrome allows while the narrow width
+        // still lets preferred tell a fixed width from one that fills (#1726).
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 25, height: 600), configuration: configuration)
         web.uiDelegate = self
         web.navigationDelegate = self
         web.load(URLRequest(url: url))
@@ -203,8 +247,8 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
         // Fallback reveal in case an extension is genuinely tiny or slow.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self, weak panel] in
             guard let self, let panel, panel === self.panel, !self.shown, !self.revealing else { return }
-            self.firstMeasure(forceReveal: true)
             self.follow()
+            self.measure(force: true)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self, weak panel] in
             guard let self, let panel, panel === self.panel, !self.shown, !self.revealing else { return }
@@ -362,11 +406,10 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
     }
 
     private func follow() {
+        measure()
         guard measuring == nil else { return }
-        if !shown && !revealing { firstMeasure(forceReveal: false) }
-        ticks = 0
         measuring = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.grow() }
+            MainActor.assumeIsolated { self?.measure() }
         }
     }
 
@@ -432,12 +475,16 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
       const m = window.__searchSizing || (window.__searchSizing = {});
       const saved = d.getAttribute("style");
       const back = () => saved === null ? d.removeAttribute("style") : d.setAttribute("style", saved);
+      // The overflow the view takes: the root's, or the body's handed up.
       const root = getComputedStyle(d), body = document.body && getComputedStyle(document.body);
       const view = root.overflowX === "visible" && root.overflowY === "visible" && body ? body : root;
       const bar = innerWidth - v.clientWidth, barAcross = innerHeight - v.clientHeight;
       const across = view.overflowX === "scroll" ? barAcross : 0;
       let gutter = view.overflowY === "scroll" ? bar : 0;
       const box = d.getBoundingClientRect();
+      // A width the page sets for itself shows as one the view doesn't
+      // have, excluding its scrollbar; one equal to the view is either
+      // filling it or the width it was given last time, remembered.
       let w;
       if (Math.abs(box.width - v.clientWidth) > 1) w = m.w = box.width;
       else if (m.w && Math.abs(m.w - v.clientWidth) <= 1) w = m.w;
@@ -447,63 +494,124 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
         back();
         w = narrowest >= 100 ? narrowest : Math.max(narrowest, d.scrollWidth);
       }
+      const below = (root) => {
+        let bottom = 0, n = 0;
+        const walk = (el) => {
+          for (const c of el.children) {
+            if (++n > 3000) return;
+            const s = getComputedStyle(c);
+            if (s.display === "none") continue;
+            const r = c.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0) bottom = Math.max(bottom, r.bottom);
+            if (s.overflowY === "visible" && s.overflowX === "visible") walk(c);
+          }
+        };
+        walk(root);
+        return bottom + scrollY;
+      };
       let width;
       const lay = () => {
         back();
         width = Math.min(800, Math.max(25, Math.ceil(w + gutter)));
         d.style.setProperty("width", (width - gutter) + "px", "important");
+        // The height it names for itself, if it names one: one that is
+        // not what its content spans. Equal to the view inside its scroll
+        // bar, it either fills the view (100%) or
+        // is the height it named last time, remembered. Its content's
+        // height alone is never remembered: the popup, grown to it, kept
+        // it when the content got shorter.
+        const viewportHeight = v.clientHeight;
         let h = d.getBoundingClientRect().height;
-        if (Math.abs(h - innerHeight) > 1) m.h = h;
-        else if (m.h && Math.abs(m.h - innerHeight) <= 1) h = m.h;
-        else {
-          d.style.setProperty("height", "auto", "important");
-          d.style.setProperty("min-height", "0", "important");
-          h = d.getBoundingClientRect().height;
-        }
+        d.style.setProperty("height", "auto", "important");
+        // Keep a minimum the page asks for. A percentage of the viewport
+        // just fills the room given, so it doesn't set the popup's size.
+        if (getComputedStyle(d).minHeight.includes("%")) d.style.setProperty("min-height", "0", "important");
+        const content = d.getBoundingClientRect().height;
+        if (Math.abs(h - content) <= 1) { m.h = 0; h = content; }
+        else if (Math.abs(h - viewportHeight) > 1) m.h = h;
+        else h = m.h && Math.abs(m.h - viewportHeight) <= 1 ? m.h : content;
+        // What hangs out of the body below it (a list positioned under a
+        // body of fixed height) counts too, as in Chrome's measure; not
+        // what a box that scrolls or clips keeps inside it.
+        if (document.body && v === d) h = Math.max(h, below(document.body));
         return h;
       };
       let h = lay();
+      // Taller than the popup: it scrolls, and a scroll bar shown always
+      // takes its room across.
       if (gutter !== bar && h + across > 600) { gutter = bar; h = lay(); }
       back();
       return [width, Math.min(600, Math.max(25, Math.ceil(h + across)))];
     }
     """
 
+    /// The document is built — DOMContentLoaded, the moment Chrome sizes a
+    /// popup, before the page's scripts look at the room they have (Proton
+    /// Pass takes whatever size it finds then for good). WebKit tells a
+    /// navigation delegate that has this method; the configuration
+    /// extension pages share can't be given a script of our own.
     @objc(_webView:navigationDidFinishDocumentLoad:)
     func webView(_ webView: WKWebView, navigationDidFinishDocumentLoad navigation: WKNavigation?) {
         guard webView === web else { return }
-        firstMeasure(forceReveal: false)
+        follow()
     }
 
-    private func firstMeasure(forceReveal: Bool) {
-        guard let web, !shown, !revealing else { return }
-        web.evaluateJavaScript("(\(ExtensionPopup.preferred))()") { [weak self] value, _ in
+    /// Where the popup is watched and measured: a world of Search's own,
+    /// so nothing of it is the page's to see or to touch.
+    static let world = WKContentWorld.world(name: "search-popup-size")
+
+    /// Counts the page's changes, from the first call: its boxes' sizes
+    /// (ResizeObserver on the root and the body), its nodes and attributes,
+    /// and an image or a font loading. Then, if it changed since the last
+    /// measure (or `force`), measures it (preferred) and gives up the
+    /// records its own measuring left, so measuring isn't a change.
+    static func watch(force: Bool) -> String {
+        """
+        (() => {
+          const w = window.__searchWatch || (window.__searchWatch = { n: 1, seen: 0 });
+          if (!w.mo) {
+            const bump = () => { w.n++; };
+            w.mo = new MutationObserver(bump);
+            w.mo.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+            try {
+              w.ro = new ResizeObserver(bump);
+              w.ro.observe(document.documentElement);
+              if (document.body) w.ro.observe(document.body);
+            } catch (e) {}
+            addEventListener("load", bump, true);
+            try { document.fonts.addEventListener("loadingdone", bump); } catch (e) {}
+          }
+          if (w.ro && document.body && w.body !== document.body) { w.body = document.body; w.ro.observe(document.body); }
+          if (!\(force) && w.seen === w.n) return null;
+          w.seen = w.n;
+          const size = (\(preferred))();
+          w.mo.takeRecords();
+          return size;
+        })()
+        """
+    }
+
+    private func measure(force: Bool = false) {
+        guard let web else { return }
+        web.evaluateJavaScript(Self.watch(force: force), in: nil, in: Self.world) { [weak self] result in
             MainActor.assumeIsolated {
-                guard let self, web === self.web, !self.shown, !self.revealing else { return }
-                guard let pair = value as? [Double], pair.count == 2 else {
-                    if forceReveal { self.prepareAndReveal() }
+                guard let self, web === self.web, self.panel != nil,
+                      case .success(let value) = result, let pair = value as? [Double], pair.count == 2,
+                      let size = Self.bounded(NSSize(width: pair[0], height: pair[1])) else { return }
+                // Keep the panel at its last normal size while the worker builds the page.
+                if max(size.width, size.height) <= 25 {
+                    if force { self.prepareAndReveal() }
                     return
                 }
-                let measured = NSSize(width: pair[0], height: pair[1])
-                let isStable = measured.width >= ExtensionPopup.minStableWidth && measured.height >= ExtensionPopup.minStableHeight
-                if !isStable && !forceReveal {
-                    self.follow()
-                    return
-                }
-                self.apply(measured, allowReveal: true)
+                let stable = size.width >= Self.minStableWidth && size.height >= Self.minStableHeight
+                guard stable || force || self.shown || self.revealing else { return }
+                self.apply(size, stable: stable)
             }
         }
     }
 
-    private func apply(_ size: NSSize, allowReveal: Bool = true) {
+    private func apply(_ target: NSSize, stable: Bool) {
         guard let panel, let chrome, let stage else { return }
-        let isStable = size.width >= ExtensionPopup.minStableWidth && size.height >= ExtensionPopup.minStableHeight
-        if !shown && !isStable && !allowReveal { return }
-
-        let target = NSSize(
-            width: min(800, max(25, size.width.rounded(.up))),
-            height: min(600, max(25, size.height.rounded(.up)))
-        )
         let nextFrame = frameForSize(target)
         if abs(nextFrame.width - panel.frame.width) > 1 || abs(nextFrame.height - panel.frame.height) > 1 ||
            abs(nextFrame.origin.x - panel.frame.origin.x) > 1 || abs(nextFrame.origin.y - panel.frame.origin.y) > 1 {
@@ -515,14 +623,18 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
             }
             panel.invalidateShadow()
         }
-        if isStable, let id = extensionID {
-            ExtensionPopup.lastSize[id] = target
+        if stable, let id = extensionID, Self.lastSize[id] != target {
+            Self.lastSize[id] = target
         }
-        if allowReveal && !shown && !revealing {
-            prepareAndReveal()
-        }
+        prepareAndReveal()
     }
 
+    /// How far the page reaches, as a function of "width" or "height":
+    /// its own width if it names one wider than the view, else its
+    /// narrowest (min-content — what is positioned off to the side doesn't
+    /// count, as in Chrome's measure), else, for a page that only fills the
+    /// view and has next to no width of its own, what its content spans.
+    /// Height: all it spans.
     static let reach = """
     ((key) => {
       const d = document.documentElement, v = document.compatMode === "BackCompat" ? document.body : d;
@@ -538,46 +650,18 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSWind
     })
     """
 
-    private var ticks = 0
-    private func grow() {
-        guard let web, let panel else { return }
-        ticks += 1
-        if !shown {
-            if !revealing { firstMeasure(forceReveal: ticks >= 3) }
-            return
-        }
-        if ticks <= 8 {
-            web.evaluateJavaScript("(\(ExtensionPopup.preferred))()") { [weak self] value, _ in
-                MainActor.assumeIsolated {
-                    guard let self, let pair = value as? [Double], pair.count == 2 else { return }
-                    let wanted = NSSize(width: pair[0], height: pair[1])
-                    let now = panel.frame.size
-                    if abs(wanted.width - now.width) > 2 || abs(wanted.height - now.height) > 2 {
-                        self.apply(wanted)
-                    }
-                }
-            }
-            return
-        }
-        if ticks > 24, ticks % 4 != 0 { return }
-        web.evaluateJavaScript("[\(ExtensionPopup.reach)('width'), (() => { const d = document.documentElement; return d && d.scrollHeight > d.clientHeight ? d.scrollHeight : 0; })(), (() => { const m = window.__searchSizing || (window.__searchSizing = {}), d = document.documentElement, v = document.compatMode === 'BackCompat' ? document.body : d, w = d.getBoundingClientRect().width, gutter = innerWidth - v.clientWidth; if (Math.abs(w - v.clientWidth) > 1) return (m.w = w) + gutter; return m.w && Math.abs(m.w - v.clientWidth) <= 1 ? m.w + gutter : 0; })()]") { value, _ in
-            MainActor.assumeIsolated {
-                guard let pair = value as? [Double], pair.count == 3 else { return }
-                let now = panel.frame.size
-                let width = pair[2] > 0 ? max(25, pair[2].rounded(.up)) : max(now.width, pair[0])
-                let wanted = NSSize(width: min(800, width), height: min(600, max(now.height, pair[1])))
-                if abs(wanted.width - now.width) > 1 || abs(wanted.height - now.height) > 1 {
-                    self.apply(wanted)
-                }
-            }
-        }
-    }
-
-    // MARK: - Delegates
-
     func webViewDidClose(_ webView: WKWebView) { close() }
 
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { follow() }
+    /// Loaded: followed, and shown a moment later whatever it has, for a
+    /// popup that really is next to nothing.
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === web else { return }
+        follow()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak webView] in
+            guard let self, let webView, webView === self.web, !self.shown else { return }
+            self.measure(force: true)
+        }
+    }
 
     /// A link that asks for a new window becomes a tab, and the popup goes —
     /// the way it does in Chrome when you follow a link out of one.

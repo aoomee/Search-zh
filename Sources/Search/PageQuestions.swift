@@ -88,7 +88,7 @@ struct ScreenQuestion: View {
             }
             HStack(spacing: 12) {
                 Button { browser.denyShare() } label: {
-                    Text("Don't allow")
+                    Text("不允许")
                         .padding(.horizontal, 8)
                         .padding(.vertical, 7)
                         .contentShape(Rectangle())
@@ -97,13 +97,13 @@ struct ScreenQuestion: View {
                 // A window gives away less than a whole screen: it is the
                 // one drawn as the answer.
                 Button { browser.shareScreen() } label: {
-                    Text("Share a Screen")
+                    Text("共享屏幕")
                         .padding(.horizontal, 8)
                         .padding(.vertical, 7)
                         .contentShape(Rectangle())
                 }
                 Button { browser.shareWindow() } label: {
-                    Text("Share a Window")
+                    Text("共享窗口")
                         .foregroundStyle(Palette.ground)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)

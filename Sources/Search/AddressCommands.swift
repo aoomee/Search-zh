@@ -4,9 +4,9 @@ import Foundation
 // handful of words that mean "go here in the app" rather than "go here on
 // the web". Only the whole word runs on Return, so a search that starts
 // with one still searches; part of a word is just offered lower in the
-// list. Off by default (Settings › Spaces & Pins ›
-// Opening and starting › Address bar commands): nobody typing "settings" into a browser
-// expects the app to open its own panel instead of asking Google.
+// list. On unless turned off (Settings › Spaces & Pins › Opening and
+// starting › Address bar commands), since 25 Nov 2026 (Drice): whoever
+// wants "settings" alone sent to their search engine turns it off.
 //
 // With it on, every menu command (Shortcuts.swift's Command) is offered
 // too, as in Arc's Command Bar, found by the words of its name, and every
@@ -17,6 +17,7 @@ import Foundation
 enum AddressCommand: Equatable {
     case settings
     case newTab
+    case openBlankTab
     case newPrivateTab
     case newSpace
     case bookmarks
@@ -39,6 +40,7 @@ enum AddressCommand: Equatable {
         switch self {
         case .settings: return ["settings", "preferences"]
         case .newTab: return ["new tab"]
+        case .openBlankTab: return ["open blank tab"]
         case .newPrivateTab: return ["new private tab", "private tab"]
         case .newSpace: return ["new space"]
         case .bookmarks: return ["bookmarks"]
@@ -70,7 +72,7 @@ enum AddressCommand: Equatable {
         case .passwords: return "app.passwords"
         case .toggleSidebar: return "view.sidebar"
         case .menu(let id): return id
-        case .newSpace, .page: return nil
+        case .openBlankTab, .newSpace, .page: return nil
         }
     }
 
@@ -90,7 +92,8 @@ enum AddressCommand: Equatable {
     func run(on browser: Browser) {
         switch self {
         case .settings: browser.tuning = true
-        case .newTab: browser.newTab()
+        case .newTab: browser.newTabByHand()
+        case .openBlankTab: browser.openBlankTabFromMenu()
         case .newPrivateTab: browser.newShyTab()
         case .newSpace: browser.askForSpace()
         case .bookmarks: browser.bookmarking = true
@@ -133,21 +136,23 @@ enum AddressCommand: Equatable {
     }
 
     /// Menu commands that make no sense from the field: it is already open,
-    /// there is nothing found to step through, or the key must be held.
+    /// there is nothing found to step through, or they are shortcut-only.
     private static let unoffered: Set<String> = [
         "file.openAddress", "edit.findNext", "edit.findPrevious", Command.recentTabs, "tabs.search",
+        Command.downloadsPanel,
     ]
     /// Those the menu greys out without a web page in front.
     private static let needsPage: Set<String> = [
         "file.share", "file.savePage", "file.exportPDF", "file.print", "edit.copyCleanLink", "view.reader",
         "view.summarize", "view.ask", "tabs.duplicate", "tabs.copyAddress", "tabs.copyMarkdown", "bookmarks.add",
-        "view.style",
+        "view.style", "view.developerMode", "tabs.sleep",
     ]
     /// More words for a few, the ones other browsers use.
     private static let alsoCalled: [String: String] = [
         "view.reader": "reader view", "tabs.mute": "mute", "view.float": "picture in picture pip",
         "view.inspector": "devtools developer tools", "bookmarks.add": "bookmark", "view.hide": "zapper",
-        "view.style": "boost css",
+        "view.style": "boost css", "view.developerMode": "dev localhost cache inspector",
+        "tabs.sleep": "discard suspend hibernate",
     ]
 
     /// A menu command, offered only where the menu has it, and enabled.
@@ -167,6 +172,7 @@ enum AddressCommand: Equatable {
         if Command.styles.contains(id), !prefs.sitesStyles || browser.active?.shy == true { return false }
         if id == "view.sitePanel", !prefs.sitesInPanel { return false }
         if id == "tabs.pinRow", !prefs.showsPinRows { return false }
+        if id == "tabs.sleep", browser.activeSplit != nil { return false }
         if id == "view.foldGroups", !browser.canFoldAllGroups { return false }
         if id == "view.unfoldGroups", !browser.canUnfoldAllGroups { return false }
         if needsPage.contains(id), browser.active?.isWeb != true { return false }

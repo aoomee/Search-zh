@@ -11,7 +11,7 @@ struct ExtensionsPage: View {
             Installer(browser: browser, extensions: .shared)
         } else {
             Card {
-                Line("Chrome extensions", "需要 macOS 15.4 或更高版本，此版本的 WebKit 才支持运行扩展。") { EmptyView() }
+                Line("Chrome 扩展", "需要 macOS 15.4 或更高版本，此版本的 WebKit 才支持运行扩展。") { EmptyView() }
             }
         }
     }
@@ -27,18 +27,18 @@ struct ExtensionsPage: View {
                 Card {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 8) {
-                            Text("Add from the Chrome Web Store")
+                            Text("从 Chrome 应用商店添加")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Palette.ink)
                             Spacer(minLength: 8)
-                            Pill("Open the Store") {
+                            Pill("打开商店") {
                                 browser.open(Browser.webStore, foreground: true)
                             }
                         }
                         HStack(spacing: 8) {
                             ZStack(alignment: .leading) {
                                 if link.isEmpty {
-                                    Text("Paste a link to an extension, or its id")
+                                    Text("粘贴扩展链接或 ID")
                                         .foregroundStyle(Palette.muted.opacity(0.8))
                                 }
                                 TextField("", text: $link)
@@ -53,11 +53,11 @@ struct ExtensionsPage: View {
                             if !extensions.busy.isEmpty {
                                 Ring(size: 12)
                             } else {
-                                Pill("Add", filled: true, action: add)
+                                Pill("添加", filled: true, action: add)
                                     .disabled(Crx.id(in: link) == nil)
                             }
                         }
-                        Text("Or find it in the store and press Add to Search on its page.")
+                        Text("也可在商店中找到扩展，在详情页点按“添加到 Search”。")
                             .font(.system(size: 11.5))
                             .foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
@@ -66,8 +66,8 @@ struct ExtensionsPage: View {
                 }
 
                 Card {
-                    Line("From another browser", "从 Chrome、Arc、Brave 等浏览器中识别到来自 Chrome 应用商店的扩展，将从商店全新安装并逐一由你确认") {
-                        Pill("Bring them over…") {
+                    Line("从其他浏览器导入", "从 Chrome、Arc、Brave 等浏览器中识别到来自 Chrome 应用商店的扩展，将从商店全新安装并逐一由你确认") {
+                        Pill("导入扩展…") {
                             browser.bringingExtensions = true
                             browser.lead(to: InternalPage(.importing))
                         }
@@ -75,7 +75,7 @@ struct ExtensionsPage: View {
                 }
 
                 if extensions.installed.isEmpty {
-                    Card { Nothing("No extensions yet.") }
+                    Card { Nothing("暂无扩展。") }
                 } else {
                     Card {
                         ForEach(Array(extensions.installed.enumerated()), id: \.element.id) { index, item in
@@ -83,7 +83,7 @@ struct ExtensionsPage: View {
                             Row(item: item, extensions: extensions)
                         }
                     }
-                    Text("Each extension stays out of private tabs until you allow it in its … menu. One you allow can tell which tabs are private, but may still keep what you visit in them.")
+                    Text("默认情况下，扩展不能访问无痕标签页。你可以在扩展的“…”菜单中允许访问。获得许可的扩展能识别无痕标签页，但仍可能记录你在其中访问的内容。")
                         .font(.system(size: 11.5))
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -92,8 +92,8 @@ struct ExtensionsPage: View {
                 Recorders()
 
                 Card {
-                    Line("Load an unpacked extension", "包含 manifest.json 的文件夹，可以是你自制的或从其他浏览器导出的。重新加载即可应用后续更改。") {
-                        Pill("Choose…") { extensions.installFolder() }
+                    Line("加载已解压的扩展", "包含 manifest.json 的文件夹，可以是你自制的或从其他浏览器导出的。重新加载即可应用后续更改。") {
+                        Pill("选取…") { extensions.installFolder() }
                     }
                 }
 
@@ -133,6 +133,10 @@ struct ExtensionsPage: View {
                             Line(item.name, "来自 \(item.app)") {
                                 if extensions.installed.contains(where: { $0.id == item.id }) {
                                     Text("已添加").font(.system(size: 12)).foregroundStyle(Palette.muted)
+                                } else if let twin = SafariApps.twin(of: item.name, id: item.id, among: extensions.installed) {
+                                    // The same extension, added another way: adding it again ran it twice.
+                                    Text(twin.fromStore ? "已从 Chrome 网上应用店添加" : "已添加")
+                                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
                                 } else {
                                     Pill("添加") { SafariApps.add(item, to: extensions) }
                                 }
@@ -169,7 +173,7 @@ struct ExtensionsPage: View {
                         ForEach(Array(ids.enumerated()), id: \.element) { index, id in
                             if index > 0 { Rule() }
                             Line(Browser.extensionName(id), "可录制你的屏幕 — macOS 每次都会询问要共享的内容") {
-                                Pill("Remove") { ExtensionCapture.forget(id) }
+                                Pill("移除") { ExtensionCapture.forget(id) }
                             }
                         }
                     }
@@ -210,7 +214,7 @@ struct ExtensionsPage: View {
                         // Switched on and not running: said as such, with
                         // WebKit's reason, not a row like any other (#1208).
                         if item.enabled, context == nil, let reason = extensions.notStarted[item.id] {
-                            Text("Couldn’t start: \(reason)")
+                            Text("无法启动，\(reason)")
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(Palette.unsafe)
                                 .lineLimit(3)
@@ -278,10 +282,13 @@ struct ExtensionsPage: View {
             if item.source != nil || !item.fromStore {
                 Button("重新载入") { extensions.reload(item.id) }
             }
+            if item.fromStore, item.heldUpdate != nil {
+                Button("查看更新…") { extensions.reviewUpdate(item.id) }
+            }
             if let context {
                 Divider()
                 if (context.webExtension.manifest["incognito"] as? String) == "not_allowed" {
-                    Text("Private Tabs Aren’t Supported")
+                    Text("不支持无痕标签页")
                 } else {
                     Toggle("允许在无痕标签页中运行", isOn: Binding(
                         get: { context.hasAccessToPrivateData },
@@ -298,17 +305,18 @@ struct ExtensionsPage: View {
         /// Where it was loaded from, by the folder's name — the whole path
         /// is in the tooltip.
         private var folder: String {
-            item.source.map { "From “\(URL(fileURLWithPath: $0).lastPathComponent)”" } ?? "来自文件夹"
+            item.source.map { "来自“\(URL(fileURLWithPath: $0).lastPathComponent)”" } ?? "来自文件夹"
         }
 
         private func detail(_ context: WKWebExtensionContext?) -> String {
-            var parts = ["Version \(item.version)", item.fromStore ? "Chrome 应用商店" : folder]
-            if item.enabled, context == nil, extensions.notStarted[item.id] == nil { parts.append("couldn't start") }
+            var parts = ["版本 \(item.version)", item.fromStore ? "Chrome 应用商店" : folder]
+            if let held = item.heldUpdate { parts.append("更新 \(held) 正在等待你的确认") }
+            if item.enabled, context == nil, extensions.notStarted[item.id] == nil { parts.append("无法启动") }
             if extensions.newTabPageID == item.id {
-                parts.append("shows in new tabs")
+                parts.append("在新标签页中显示")
             }
-            if context?.hasAccessToPrivateData == true { parts.append("allowed in private tabs") }
-            if let errors = context.map(Extensions.errors(of:)), !errors.isEmpty { parts.append("\(errors.count) warning\(errors.count == 1 ? "" : "s")") }
+            if context?.hasAccessToPrivateData == true { parts.append("允许在无痕标签页中使用") }
+            if let errors = context.map(Extensions.errors(of:)), !errors.isEmpty { parts.append("\(errors.count) 条警告") }
             return parts.joined(separator: " · ")
         }
     }
@@ -328,9 +336,9 @@ private struct RunsOn: View {
                 get: { access.mode },
                 set: { extensions.setSiteAccess(item.id, SiteAccess(mode: $0, hosts: access.hosts)) }
             )) {
-                Text("All Sites It Asks For").tag(SiteAccess.Mode.all)
-                Text("Only Sites I Name").tag(SiteAccess.Mode.some)
-                Text("Only When I Click It").tag(SiteAccess.Mode.click)
+                Text("请求访问的所有网站").tag(SiteAccess.Mode.all)
+                Text("仅我指定的网站").tag(SiteAccess.Mode.some)
+                Text("仅在我点按时").tag(SiteAccess.Mode.click)
             }
             .pickerStyle(.inline)
             .labelsHidden()
@@ -392,7 +400,7 @@ private struct SiteList: View {
                 HStack(spacing: 8) {
                     ZStack(alignment: .leading) {
                         if typed.isEmpty {
-                            Text("Add a site, like example.com")
+                            Text("添加网站，例如 example.com")
                                 .foregroundStyle(Palette.muted.opacity(0.8))
                         }
                         TextField("", text: $typed)
@@ -405,7 +413,7 @@ private struct SiteList: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
                     .background(Palette.wash, in: Capsule(style: .continuous))
-                    Pill("Add", action: add)
+                    Pill("添加", action: add)
                         .disabled(SiteAccess.host(from: typed) == nil)
                 }
             }
@@ -427,7 +435,7 @@ private struct SiteList: View {
             ? "包含子域名。在其他网站上，点击其按钮后将在当前标签页运行，直至离开该网站。"
             : "点击其按钮后将在当前标签页的该页面上运行，直至离开该网站。"
         if SiteAccess.needsEverySite(name: item.name, said: Extensions.settings(for: item.id)) {
-            out += " \(item.name) may need every site to fill in sign-ins."
+            out += " \(item.name) 可能需要访问所有网站才能自动填写登录信息。"
         }
         return out
     }
@@ -518,7 +526,7 @@ struct HomePageLine: View {
                         get: { current ?? "" },
                         set: { extensions.setNewTabPage($0.isEmpty ? nil : $0) }
                     )) {
-                        Text("Search's own").tag("")
+                        Text("Search 内置").tag("")
                         Divider()
                         ForEach(askers) { Text($0.name).tag($0.id) }
                     }

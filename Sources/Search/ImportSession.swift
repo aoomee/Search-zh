@@ -31,6 +31,9 @@ enum SessionImport {
         var title: String
         var pinned: Bool
         var group: Token?
+        /// The space it was open in, by the other browser's own id for it:
+        /// Zen's workspace. Nil for a browser without spaces.
+        var space: String? = nil
     }
 
     struct Group: Equatable {
@@ -45,12 +48,19 @@ enum SessionImport {
         var groups: [Token: Group] = [:]
         /// How many there were before the limit, when more than it.
         var found = 0
+        /// The names of the spaces those tabs were open in, by the id a tab
+        /// carries in `space`, for finding the space here of that name.
+        var spaceNames: [String: String] = [:]
         var tabs: Int { windows.reduce(0) { $0 + $1.count } }
+        /// Whether a tab names a space that `spaceNames` doesn't.
+        var spacesUnnamed: Bool {
+            windows.joined().contains { $0.space.map { spaceNames[$0] == nil } ?? false }
+        }
 
         /// No more than `limit` tabs, window by window, and only the groups
         /// those still hold.
         func capped(_ limit: Int = SessionImport.limit) -> Snapshot {
-            var out = Snapshot(found: max(found, tabs))
+            var out = Snapshot(found: max(found, tabs), spaceNames: spaceNames)
             var room = limit
             for window in windows where room > 0 {
                 let kept = Array(window.prefix(room))
@@ -235,7 +245,7 @@ enum SessionImport {
                 snapshot.groups[token] = Group(title: titled(found.title, for: nil), collapsed: found.collapsed)
             } else {
                 unnamed += 1
-                snapshot.groups[token] = Group(title: "Group \(unnamed)", collapsed: meta[token]?.collapsed ?? false)
+                snapshot.groups[token] = Group(title: "标签页组 \(unnamed)", collapsed: meta[token]?.collapsed ?? false)
             }
         }
         snapshot.found = snapshot.tabs

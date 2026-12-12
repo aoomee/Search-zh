@@ -74,15 +74,29 @@ final class Bookmarks {
     /// Its profile deleted: nothing more is written.
     private var retired = false
 
+    /// The folders open in the column's bookmarks (Show the bookmarks bar
+    /// in the sidebar), kept between launches, each profile its own.
+    private(set) var sideOpen: Set<Bookmark.ID> = []
+    private var sideOpenKey: String { "bookmarks.sideOpen." + fileName }
+
     init(file: String = "bookmarks.json") {
         fileName = file
         load()
+        sideOpen = Set((Store.settings.stringArray(forKey: sideOpenKey) ?? []).compactMap(UUID.init(uuidString:)))
+    }
+
+    /// A folder in the column folded open, or folded away again.
+    func toggleSideOpen(_ id: Bookmark.ID) {
+        if sideOpen.contains(id) { sideOpen.remove(id) } else { sideOpen.insert(id) }
+        Store.settings.set(sideOpen.map(\.uuidString).sorted(), forKey: sideOpenKey)
     }
 
     /// Its profile deleted: its file removed, and nothing written again.
     func retire() {
         retired = true
         Disk.remove(file)
+        Backups.forgetBookmarks(of: fileName)
+        Store.settings.removeObject(forKey: sideOpenKey)
     }
 
     var isEmpty: Bool { roots.isEmpty }
@@ -281,6 +295,14 @@ final class Bookmarks {
         return made
     }
 
+    /// The address given in the manager can be kept before visiting its
+    /// page. If it was kept already, the manager goes to that bookmark.
+    func add(address: String, title: String) -> Bookmark? {
+        guard let url = Address.url(from: address) else { return nil }
+        if ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host()?.isEmpty != false { return nil }
+        return bookmark(for: url) ?? add(url, title: title.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     func contains(_ url: URL) -> Bool {
         kept.contains(url.absoluteString)
     }
@@ -474,6 +496,22 @@ final class Bookmarks {
         }
     }
 
+    /// A file's bookmarks in place of every one here: Replace Bookmarks…
+    /// in Bring Things Over, the way back of exporting them, tidying the
+    /// file with some other tool and bringing it home. Nothing merges, so
+    /// what the tidying took out stays out. Returns how many pages came in.
+    @discardableResult
+    func replace(with nodes: [Bookmark], from name: String) -> Int {
+        // What goes, kept first in Backups (the last five), as it was.
+        if !roots.isEmpty, let data = try? JSONEncoder().encode(roots) {
+            Backups.keepBookmarks(data, list: fileName)
+        }
+        roots = nodes
+        Store.settings.set(name, forKey: Bookmarks.topKey)
+        save()
+        return Bookmarks.count(nodes)
+    }
+
     /// Takes back out what an import added: every bookmark among `ids`
     /// wherever it now sits, then every folder among them left empty. A
     /// folder of theirs that you have put something of your own in stays,
@@ -639,8 +677,20 @@ final class Bookmarks {
     /// A folder of your own, its name asked for as a rename's is: inside
     /// `parent`, or at the top level for nil. An empty name makes none.
     func askNewFolder(in parent: Bookmark.ID?, made: @escaping (Bookmark.ID) -> Void = { _ in }) {
-        Ask.name("New Folder", placeholder: "文件夹名称", confirm: "创建") { name in
+        Ask.name("新建文件夹", placeholder: "文件夹名称", confirm: "创建") { name in
             made(self.insert(.folder(name, []), into: parent).id)
+        }
+    }
+
+    func askNewBookmark(title: String = "", address: String = "", invalid: Bool = false, made: @escaping (Bookmark) -> Void) {
+        Ask.newBookmark(title: title, address: address, invalid: invalid) { title, address in
+            guard let node = self.add(address: address, title: title) else {
+                DispatchQueue.main.async {
+                    self.askNewBookmark(title: title, address: address, invalid: true, made: made)
+                }
+                return
+            }
+            made(node)
         }
     }
 
@@ -654,7 +704,7 @@ final class Bookmarks {
         case 1: "其中的书签也会一并移除。"
         default: "其中的 \(count) 个书签也会一并移除。"
         }
-        Ask.sure("Remove \u{201C}\(node.title)\u{201D}?", detail: detail, confirm: "移除") {
+        Ask.sure("移除“\(node.title)”吗？", detail: detail, confirm: "移除") {
             self.remove(node.id)
         }
     }
@@ -666,11 +716,11 @@ final class Bookmarks {
     /// folder; a bookmark left without one is its icon alone on the bar.
     func askRename(_ node: Bookmark) {
         if node.isFolder {
-            Ask.name("Rename Folder", placeholder: node.title, initial: node.title, confirm: "重命名") {
+            Ask.name("重命名文件夹", placeholder: node.title, initial: node.title, confirm: "重命名") {
                 self.update(node.id, title: $0, url: nil)
             }
         } else {
-            Ask.name("Rename Bookmark", detail: "如果不填名称，书签栏将仅显示其图标。",
+            Ask.name("重命名书签", detail: "如果不填名称，书签栏将仅显示其图标。",
                      placeholder: node.label, initial: node.title, confirm: "重命名", empty: true) {
                 self.update(node.id, title: $0, url: nil)
             }
@@ -683,8 +733,8 @@ final class Bookmarks {
     /// line on why, and Cancel keeps the address the bookmark had.
     func askAddress(_ node: Bookmark, typed: String? = nil) {
         guard let current = node.url else { return }
-        let detail = typed.map { "Search can\u{2019}t open \u{201C}\($0)\u{201D} as a page. Cancel keeps the address the bookmark has." }
-        Ask.name("Edit Address", detail: detail, placeholder: "https://example.com", initial: typed ?? current, confirm: "存储") { typed in
+        let detail = typed.map { "Search 无法将“\($0)”作为网页打开。点按“取消”将保留书签的原地址。" }
+        Ask.name("编辑地址", detail: detail, placeholder: "https://example.com", initial: typed ?? current, confirm: "存储") { typed in
             guard let url = Address.url(from: typed) else {
                 DispatchQueue.main.async { self.askAddress(node, typed: typed) }
                 return
@@ -759,10 +809,21 @@ struct BookmarkOutline: View {
     @Binding var expanded: Set<Bookmark.ID>
     /// A row to wash for a moment, after a search showed where it is.
     var shown: Bookmark.ID? = nil
+    /// The window it opens bookmarks in: with one, a right-click offers what
+    /// it offers on the bookmarks bar (BookmarkActions), in the list under
+    /// the bookmark button and in the manager alike (#1802).
+    var browser: Browser? = nil
+    /// An Edit pill on the row under the pointer that opens the row out
+    /// into its name and address, edited where they are, and turns into
+    /// Cancel: the Bookmarks page only, not the list under the bookmark
+    /// button.
+    var editable = false
     let open: (URL) -> Void
     let openInNewTab: (URL) -> Void
 
     @State private var dragging: Bookmark.ID?
+    /// The row opened out for editing; one at a time.
+    @State private var editing: Bookmark.ID?
     /// Where the drag under way would land, drawn as a line or a wash.
     @State private var aimed: Aim?
     /// A closed folder held over opens after a moment, so a bookmark can go
@@ -841,6 +902,10 @@ struct BookmarkOutline: View {
             // and the menu below already unwraps this the same way.
             open: node.isFolder ? nil : { if let text = node.url, let url = URL(string: text) { open(url) } },
             isOpen: isOpen,
+            edit: editable ? { withAnimation(Motion.settle) { editing = node.id } } : nil,
+            editing: editing == node.id,
+            doneEditing: { if editing == node.id { withAnimation(Motion.settle) { editing = nil } } },
+            save: { title, url in bookmarks.update(node.id, title: title, url: url) },
             dragging: dragging == node.id,
             aim: aimed?.id == node.id ? aimed?.zone : nil,
             shown: shown == node.id,
@@ -851,7 +916,8 @@ struct BookmarkOutline: View {
             newFolder: node.isFolder ? {
                 bookmarks.askNewFolder(in: node.id) { _ in expanded.insert(node.id) }
             } : nil,
-            remove: { bookmarks.askRemove(node) }
+            remove: { bookmarks.askRemove(node) },
+            actions: browser.map { BookmarkActions(browser: $0, bookmarks: bookmarks, node: node) }
         )
         .id(node.id)
         .overlay {
@@ -887,7 +953,7 @@ struct BookmarkOutline: View {
     /// goes in, shown as the folder's own lower edge shows it.
     private func empty(under line: Shown) -> some View {
         let node = line.node
-        return Text("Empty")
+        return Text("空")
             .font(.system(size: 12))
             .foregroundStyle(Palette.faint)
             .padding(.leading, indent(line.depth + 1) + 26)
@@ -1029,6 +1095,12 @@ struct BookmarkOutline: View {
         /// Nil for a folder — folders open in place, not out to a page.
         let open: (() -> Void)?
         let isOpen: Bool
+        /// Nil where rows aren't edited in place.
+        let edit: (() -> Void)?
+        let editing: Bool
+        let doneEditing: () -> Void
+        /// A new name or address, either nil for the one it keeps.
+        let save: (String?, String?) -> Void
         let dragging: Bool
         /// Where a drag over this row would land, if one is.
         let aim: Zone?
@@ -1041,12 +1113,108 @@ struct BookmarkOutline: View {
         /// A folder in this one: only on a folder.
         let newFolder: (() -> Void)?
         let remove: () -> Void
+        /// The bookmarks bar's right-click menu, when the outline has a
+        /// window to open in (#1802); the short one below otherwise.
+        let actions: BookmarkActions?
 
         @State private var hovering = false
+        @State private var name = ""
+        @State private var address = ""
+        @FocusState private var field: Field?
+
+        enum Field { case name, address }
+        /// What it had as Edit was clicked, which Cancel puts back.
+        @State private var startTitle = ""
+        @State private var startURL: String?
+        /// The name box's width, which the address box takes too.
+        @State private var nameWidth: CGFloat = 0
 
         var body: some View {
             if Store.testing { Bench.bodies["bookmarkRow", default: 0] += 1 }
-            return HStack(spacing: 8) {
+            return VStack(alignment: .leading, spacing: 0) {
+                line
+                // The address slides down from under the name: the frame
+                // around it grows and clips while it moves in from its top.
+                VStack(spacing: 0) {
+                    if editing && !node.isFolder {
+                        box(TextField("https://example.com", text: $address), .address)
+                            .onSubmit { field = nil }
+                            .padding(.leading, nameInset)
+                            .padding(.top, 4)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
+                .clipped()
+            }
+            .padding(.leading, CGFloat(depth) * 18 + 10)
+            .padding(.trailing, 10)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(wash))
+            .overlay(alignment: aim == .before ? .top : .bottom) {
+                if aim == .before || aim == .after {
+                    // Below an open folder is its first child's place.
+                    Line(depth: aim == .after && isOpen ? depth + 1 : depth)
+                        .offset(y: aim == .before ? -1.5 : 1.5)
+                }
+            }
+            .contentShape(Rectangle())
+            .opacity(dragging ? 0.35 : 1)
+            .onTapGesture { if !editing { open?() ?? toggle?() } }
+            .onHover { hovering = $0 }
+            .contextMenu {
+                if let actions {
+                    actions
+                } else {
+                    shortMenu
+                }
+            }
+            // Leaving a field keeps what it holds; leaving both closes the
+            // row. Return goes on to the address, then closes; Escape is
+            // Cancel.
+            .onChange(of: editing, initial: true) { was, now in
+                if now {
+                    startTitle = node.title
+                    startURL = node.url
+                    name = node.title
+                    address = node.url ?? ""
+                    DispatchQueue.main.async { field = .name }
+                } else if was {
+                    // Closed some other way, another row's Edit say: what
+                    // was typed is still kept. Only a row that was open:
+                    // the first call, as a row shows, has nothing typed,
+                    // and keeping its empty name emptied every bookmark
+                    // the list showed (#2175).
+                    keepName()
+                    keepAddress()
+                    field = nil
+                }
+            }
+            .onChange(of: field) { left, now in
+                guard editing else { return }
+                if left == .name { keepName() }
+                if left == .address { keepAddress() }
+                if now == nil { doneEditing() }
+            }
+            .onExitCommand { if editing { cancel() } }
+            .onDisappear {
+                if editing {
+                    keepName()
+                    keepAddress()
+                }
+            }
+            .animation(Motion.quick, value: hovering)
+            .animation(Motion.quick, value: dragging)
+            .animation(Motion.quick, value: aim)
+            .animation(Motion.settle, value: shown)
+            .animation(Motion.settle, value: editing)
+        }
+
+        /// Where the name starts, past the arrow's place and the icon, so
+        /// the address under it lines up with it.
+        private var nameInset: CGFloat { (node.isFolder || arrows ? 18 : 0) + 23 }
+
+        private var line: some View {
+            HStack(spacing: 8) {
                 if node.isFolder {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
@@ -1063,65 +1231,138 @@ struct BookmarkOutline: View {
                     if arrows { Spacer().frame(width: 10) }
                     Mark(icon: Favicons.shared.cached(for: node.address), letter: String((node.host ?? "•").prefix(1)).uppercased(), size: 15)
                 }
-                // One without a name reads as its address, a shade lighter.
-                Text(node.label)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(node.unnamed ? Palette.muted : Palette.ink)
-                    .lineLimit(1)
+                if editing {
+                    // Emptied, the field shows what the lists will read.
+                    box(TextField(node.isFolder ? "名称" : (node.address.map(Address.pretty) ?? "名称"), text: $name), .name)
+                        .onSubmit { field = node.isFolder ? nil : .address }
+                } else {
+                    // One without a name reads as its address, a shade lighter.
+                    Text(node.label)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(node.unnamed ? Palette.muted : Palette.ink)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 8)
+                if let edit {
+                    if editing {
+                        pill("取消", act: cancel)
+                    } else {
+                        pill("编辑", act: edit)
+                            .opacity(hovering ? 1 : 0)
+                            .allowsHitTesting(hovering)
+                    }
+                }
                 if node.isFolder, let kids = node.children, !kids.isEmpty {
                     Text("\(Bookmarks.count(kids))")
                         .font(.system(size: 11))
                         .foregroundStyle(Palette.faint)
                 }
             }
-            .padding(.leading, CGFloat(depth) * 18 + 10)
-            .padding(.trailing, 10)
-            .padding(.vertical, 6)
-            .background(Capsule(style: .continuous).fill(wash))
-            .overlay(alignment: aim == .before ? .top : .bottom) {
-                if aim == .before || aim == .after {
-                    // Below an open folder is its first child's place.
-                    Line(depth: aim == .after && isOpen ? depth + 1 : depth)
-                        .offset(y: aim == .before ? -1.5 : 1.5)
-                }
+        }
+
+        /// Small enough that the row it sits in is no taller for it.
+        private func pill(_ title: String, act: @escaping () -> Void) -> some View {
+            Button(action: act) {
+                Text(title)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 1.5)
+                    .background(Palette.ground, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+                    .contentShape(Capsule())
             }
-            .contentShape(Capsule(style: .continuous))
-            .opacity(dragging ? 0.35 : 1)
-            .onTapGesture { open?() ?? toggle?() }
-            .onHover { hovering = $0 }
-            .contextMenu {
-                if let open {
-                    Button("打开", action: open)
+            .buttonStyle(.plain)
+            .help(title == "编辑" ? (node.isFolder ? "编辑名称" : "编辑名称和网址") : "恢复原值")
+        }
+
+        /// The row as it was before Edit, its name and address too, even
+        /// one kept on the way (the name, on going to the address).
+        private func cancel() {
+            name = startTitle
+            address = startURL ?? ""
+            if node.title != startTitle || node.url != startURL {
+                save(startTitle, startURL)
+            }
+            field = nil
+            doneEditing()
+        }
+
+        /// The text sits where the title's did: the box's own margin is
+        /// taken back across, so the name doesn't shift sideways. The
+        /// address box is as wide as the name's, measured.
+        private func box(_ text: TextField<Text>, _ which: Field) -> some View {
+            text
+                .textFieldStyle(.plain)
+                .font(.system(size: 12.5))
+                .foregroundStyle(which == .address ? Palette.muted : Palette.ink)
+                .focused($field, equals: which)
+                .frame(width: which == .address && nameWidth > 8 ? nameWidth - 8 : nil)
+                .padding(4)
+                .background(Palette.ground, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { if which == .name { nameWidth = $0 } }
+                .padding(.horizontal, -4)
+        }
+
+        /// Empty is kept for a bookmark (its icon alone on the bar, as the
+        /// card keeps it); a folder always has a name, so empty is undone.
+        private func keepName() {
+            let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard typed != node.title else { return }
+            if node.isFolder && typed.isEmpty {
+                name = node.title
+                return
+            }
+            save(typed, nil)
+        }
+
+        /// Read as the address field reads it; what it can't open as a page
+        /// goes back to the address the bookmark has.
+        private func keepAddress() {
+            guard let current = node.url else { return }
+            let typed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard typed != current else { return }
+            guard let url = Address.url(from: typed) else {
+                NSSound.beep()
+                address = current
+                return
+            }
+            guard url.absoluteString != current else { return }
+            save(nil, url.absoluteString)
+            address = url.absoluteString
+        }
+
+        /// Without a window to open in (the bench's outlines).
+        @ViewBuilder
+        private var shortMenu: some View {
+            if let open {
+                Button("打开", action: open)
+                Divider()
+            }
+            Button("重命名…", action: rename)
+            if let newFolder {
+                Button("在内部新建文件夹…", action: newFolder)
+            }
+            Menu("移至") {
+                Button("顶层", action: { moveTo(nil) })
+                let targets = moveTargets()
+                if !targets.isEmpty {
                     Divider()
-                }
-                Button("重命名…", action: rename)
-                if let newFolder {
-                    Button("在内部新建文件夹…", action: newFolder)
-                }
-                Menu("移至") {
-                    Button("顶层", action: { moveTo(nil) })
-                    let targets = moveTargets()
-                    if !targets.isEmpty {
-                        Divider()
-                        ForEach(targets, id: \.node.id) { target in
-                            Button(String(repeating: "   ", count: target.depth) + target.node.title) {
-                                moveTo(target.node.id)
-                            }
+                    ForEach(targets, id: \.node.id) { target in
+                        Button(String(repeating: "   ", count: target.depth) + target.node.title) {
+                            moveTo(target.node.id)
                         }
                     }
                 }
-                Divider()
-                Button("移除", role: .destructive, action: remove)
             }
-            .animation(Motion.quick, value: hovering)
-            .animation(Motion.quick, value: dragging)
-            .animation(Motion.quick, value: aim)
-            .animation(Motion.settle, value: shown)
+            Divider()
+            Button("移除", role: .destructive, action: remove)
         }
 
         private var wash: Color {
             if aim == .into || shown { return Palette.hover }
+            if editing { return Palette.wash }
             return hovering ? Palette.wash : .clear
         }
     }
@@ -1152,7 +1393,11 @@ struct BookmarkDoor: View {
     }
 
     fileprivate static func door(_ browser: Browser, kept: Bool) -> some View {
-        Door(icon: kept ? "bookmark.fill" : "bookmark", help: "书签") { browser.toggleBookmarks() }
+        Door(icon: kept ? "bookmark.fill" : "bookmark",
+             help: "书签",
+             alternate: { browser.openBookmarksTab() }) {
+            browser.toggleBookmarks()
+        }
     }
 
     /// Watches the tab for where it goes and the bookmarks for what is
@@ -1181,7 +1426,7 @@ struct BookmarkCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Bookmarked")
+            Text("已添加书签")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Palette.ink)
 
@@ -1208,7 +1453,7 @@ struct BookmarkCard: View {
                     bookmarks.remove(id)
                 }
                 Spacer(minLength: 0)
-                Pill("Done", filled: true, action: close)
+                Pill("完成", filled: true, action: close)
             }
         }
         .padding(14)
@@ -1239,7 +1484,7 @@ struct BookmarkCard: View {
             }
             Divider()
             Button("新建文件夹\u{2026}") {
-                Ask.name("New Folder", placeholder: "名称", confirm: "创建") { name in
+                Ask.name("新建文件夹", placeholder: "名称", confirm: "创建") { name in
                     file(into: bookmarks.insert(.folder(name, []), into: nil).id)
                 }
             }
@@ -1322,13 +1567,13 @@ struct BookmarksDropdown: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if bookmarks.isEmpty {
-                Text("No bookmarks yet")
+                Text("暂无书签")
                     .font(.system(size: 12.5))
                     .foregroundStyle(Palette.muted)
                     .padding(14)
             } else {
                 ScrollView {
-                    BookmarkOutline(bookmarks: bookmarks, expanded: $expanded) { url in
+                    BookmarkOutline(bookmarks: bookmarks, expanded: $expanded, browser: browser) { url in
                         browser.pickBookmark(url)
                     } openInNewTab: { url in
                         browser.pickBookmark(url, inNewTab: true)
@@ -1433,20 +1678,20 @@ struct BookmarksPanel: View {
     @State private var shown: Bookmark.ID?
 
     var body: some View {
-        Plate("Bookmarks", width: 600, close: { browser.bookmarking = false }) {
+        Plate("书签", width: 600, close: { browser.bookmarking = false }) {
             VStack(alignment: .leading, spacing: 14) {
                 Hunt(text: $query, prompt: "搜索书签", focus: $hunting)
                     .onSubmit(openFirst)
 
                 if bookmarks.isEmpty {
-                    Card { Nothing("Nothing kept yet. Add this page with ⇧⌘B, or bring yours in below.") }
+                    Card { Nothing("尚未添加书签。按 ⇧⌘B 添加当前页面，或从下方导入。") }
                 } else if !query.isEmpty {
                     found
                 } else {
                     ScrollViewReader { scroller in
-                        ScrollView(showsIndicators: false) {
+                        ScrollView {
                             Card {
-                                BookmarkOutline(bookmarks: bookmarks, expanded: $expanded, shown: shown) { url in
+                                BookmarkOutline(bookmarks: bookmarks, expanded: $expanded, shown: shown, browser: browser, editable: true) { url in
                                     browser.pickBookmark(url)
                                 } openInNewTab: { url in
                                     browser.pickBookmark(url, inNewTab: true)
@@ -1472,13 +1717,14 @@ struct BookmarksPanel: View {
             }
         } foot: {
             HStack(spacing: 8) {
-                Text("Bring in from")
+                Text("导入来源")
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.muted)
-                Pill("Bring in…") { browser.lead(to: InternalPage(.importing)) }
-                Pill("File…") { browser.importFile() }
+                Pill("导入…") { browser.lead(to: InternalPage(.importing)) }
+                Pill("文件…") { browser.importFile() }
                 Spacer()
-                Pill("New Folder…") { bookmarks.askNewFolder(in: nil) }
+                Pill("新建书签…") { bookmarks.askNewBookmark { show($0) } }
+                Pill("新建文件夹…") { bookmarks.askNewFolder(in: nil) }
                 Text(bookmarks.count == 1 ? "1 个书签" : "\(bookmarks.count) 个书签")
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.muted)
@@ -1494,9 +1740,9 @@ struct BookmarksPanel: View {
     private var found: some View {
         let hits = bookmarks.matches(query)
         if hits.isEmpty {
-            Card { Nothing("Nothing matches.") }
+            Card { Nothing("没有匹配项。") }
         } else {
-            ScrollView(showsIndicators: false) {
+            ScrollView {
                 Card {
                     ForEach(Array(hits.enumerated()), id: \.element.node.id) { index, hit in
                         if index > 0 { Rule(inset: 40) }
@@ -1564,7 +1810,7 @@ struct BookmarksPanel: View {
                 }
                 Spacer(minLength: 8)
                 if hovering {
-                    Quick("Show in Folder", act: show)
+                    Quick("在文件夹中显示", act: show)
                 }
             }
             .padding(.horizontal, 14)
@@ -1776,6 +2022,7 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
             } else {
                 return nil
             }
+            item.showImageAlways()
             item.tag = Self.mark
             return item
         }

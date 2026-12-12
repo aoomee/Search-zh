@@ -318,7 +318,7 @@ private struct LinkChooserView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             if chooser.gone {
-                Text("That space is gone. Choose another.")
+                Text("该空间已不存在，请选择其他空间。")
                     .font(.system(size: 12))
                     .foregroundStyle(Color.red.opacity(0.8))
             }
@@ -361,7 +361,7 @@ private struct LinkChooserView: View {
             if chooser.alwaysShown, let site = chooser.site {
                 HStack(spacing: 8) {
                     Switch(on: $chooser.always)
-                    Text("Always open \(site) links here")
+                    Text("始终在此处打开 \(site) 的链接")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.ink)
                         .lineLimit(1)

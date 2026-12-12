@@ -105,7 +105,7 @@ struct AccountList: View {
             let choices = asked.choices
             ForEach(Array(choices.enumerated()), id: \.offset) { at, choice in
                 if at == asked.othersFrom {
-                    Text("Other accounts on \(Vault.registrable(asked.host))")
+                    Text("\(Vault.registrable(asked.host)) 上的其他账户")
                         .font(.system(size: 10.5))
                         .foregroundStyle(Palette.faint)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -129,9 +129,9 @@ struct AccountList: View {
                 name: login.user.isEmpty ? "无名称" : login.user, detail: login.host, lit: lit) { browser.choose(login) }
         case .apple(let login):
             // The Mac's Passwords app, when turned on (ApplePasswords.swift):
-            // marked as Apple's.
+            // the entry's title or site, marked as Apple's.
             Row(mark: .letter(login.user.first.map { String($0).uppercased() } ?? "•"),
-                name: login.user.isEmpty ? "无名称" : login.user, detail: "Apple 密码", lit: lit) { browser.choose(login) }
+                name: login.user.isEmpty ? "无名称" : login.user, detail: login.detail, lit: lit) { browser.choose(login) }
         case .code(let code):
             Row(mark: .symbol("number"), name: code.user.isEmpty ? "验证码" : code.user,
                 detail: code.user.isEmpty ? "Apple 密码" : "验证码 · Apple 密码", lit: lit) { browser.choose(code) }
@@ -146,13 +146,17 @@ struct AccountList: View {
                 browser.choose(contact, alone: NSEvent.modifierFlags.contains(.shift))
             }
             .help("自动填充表单。按住 Shift 键点按仅填充此输入框。")
+        case .card(let card):
+            // Touch ID first, then the form's card boxes; never the code.
+            Row(mark: .symbol("creditcard"), name: card.title, detail: card.detail, lit: lit) { browser.choose(card) }
+                .help("通过触控 ID 验证后填充银行卡。安全码需手动输入。")
         }
     }
 
     /// Nothing but the offer: no footer under it, the row says it all.
     private var offerOnly: Bool {
         asked.appleOffer != nil && asked.logins.isEmpty && asked.passkeys.isEmpty && asked.apple.isEmpty && asked.codes.isEmpty && !asked.appleConnect
-            && asked.contacts.isEmpty
+            && asked.contacts.isEmpty && asked.cards.isEmpty
     }
 
     /// Nothing but your card's rows.
@@ -162,7 +166,8 @@ struct AccountList: View {
     }
 
     private var footer: String {
-        if contactsOnly { return "来自“通讯录”中的个人名片" }
+        if !asked.cards.isEmpty { return "存储在 Search 中 · 使用触控 ID 填充" }
+        if contactsOnly { return asked.contacts.allSatisfy { $0.id.hasPrefix("saved-") } ? "存储在 Search 中" : "来自“通讯录”中的个人名片" }
         if asked.logins.isEmpty && asked.apple.isEmpty && asked.codes.isEmpty && !asked.appleConnect { return "此 Mac 上的通行密钥" }
         if asked.logins.isEmpty { return "来自 Apple 密码" }
         return asked.apple.isEmpty ? "来自钥匙串" : "来自钥匙串和 Apple 密码"
@@ -206,7 +211,7 @@ struct AccountList: View {
                         Image(systemName: "key")
                             .font(.system(size: 9, weight: .medium))
                             .frame(width: 22)
-                        Text("Use your Apple passwords?")
+                        Text("使用 Apple“密码”吗？")
                             .font(.system(size: 11.5))
                             .lineLimit(1)
                         Spacer(minLength: 0)
@@ -297,6 +302,7 @@ extension Browser.Suggesting {
         /// "Use your Apple passwords?"
         case offer
         case contact(MeCard.Offer)
+        case card(SavedCard)
     }
 
     /// The rows top to bottom, as drawn and as ↓ walks them.
@@ -304,6 +310,7 @@ extension Browser.Suggesting {
         passkeys.map(Choice.passkey) + ownLogins.map(Choice.login) + ownApple.map(Choice.apple)
             + siteLogins.map(Choice.login) + siteApple.map(Choice.apple) + codes.map(Choice.code)
             + (appleConnect ? [.connect] : []) + (appleOffer != nil ? [.offer] : []) + contacts.map(Choice.contact)
+            + cards.map(Choice.card)
     }
 
     /// Where "Other accounts on …" goes, before the first of the rest of the

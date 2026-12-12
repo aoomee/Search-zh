@@ -36,6 +36,7 @@ enum LiveFolders {
         timer = Timer.scheduledTimer(withTimeInterval: every, repeats: true) { _ in
             MainActor.assumeIsolated { refreshAll() }
         }
+        timer?.tolerance = 5 * 60 // Lets macOS batch this wakeup with others.
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { refreshAll() }
     }
 
@@ -75,11 +76,11 @@ enum LiveFolders {
     /// folder made with its name and posts. Nothing is made for an address
     /// with no feed; it says so.
     static func ask(for browser: Browser, in parent: UUID?) {
-        Ask.name("New Live Folder",
+        Ask.name("新建动态文件夹",
                  detail: "输入订阅源网址或包含订阅源的网站地址。文件夹将自动填充最新文章，并每半小时更新一次。",
                  placeholder: "https://example.com/feed.xml", confirm: "添加") { text in
             guard let url = Feed.address(text) else {
-                Ask.tell("That isn’t a web address", detail: "订阅源网址应以 https:// 或 http:// 开头。")
+                Ask.tell("网址无效", detail: "订阅源网址应以 https:// 或 http:// 开头。")
                 return
             }
             Task {
@@ -87,7 +88,7 @@ enum LiveFolders {
                 case .success(let read):
                     browser.newLiveFolder(read, in: parent)
                 case .failure(let problem):
-                    Ask.tell("No feed found", detail: problem.said(url))
+                    Ask.tell("未找到订阅源", detail: problem.said(url))
                 }
             }
         }
@@ -101,9 +102,11 @@ enum LiveFolders {
 
 extension Browser {
     /// A live folder made from a feed read, inside `parent` if one may be
-    /// made there, else at the top.
+    /// made there, else at the top. None from a private window, which keeps
+    /// no folders (#1930).
     @discardableResult
-    func newLiveFolder(_ read: Feed.Read, in parent: UUID? = nil) -> UUID {
+    func newLiveFolder(_ read: Feed.Read, in parent: UUID? = nil) -> UUID? {
+        guard !privateWindow else { return nil }
         var folders = pinFolders
         let parent = PinTree.canMake(in: parent, in: folders) ? parent : nil
         let made = PinFolder(id: UUID(), name: String(read.title.prefix(200)), parent: parent,

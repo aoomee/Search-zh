@@ -5,10 +5,11 @@ import SwiftUI
 // page's own questions, in the window it asked in only. Never anything over
 // the page after that: while it is allowed, the tab it is working in wears
 // a dot on its icon's corner (AgentMark), moving with it from tab to tab and
-// gone once it is idle; Stop is on that row under the pointer, on a quiet
-// line at the foot of the column — or at the far end of the strip when the
+// gone once it is idle; Stop is on a card at the foot of the column, drawn
+// as "Update ready" is — or on a pill at the far end of the strip when the
 // tabs are across the top — and in File › Stop Agent, all for as long as it
-// is connected, and gone with it.
+// is connected, and gone with it. Not on the tab's row, where it covered
+// the title.
 //
 // Neither the question nor its buttons take the keys: Return never allows,
 // and nothing an agent sends reaches these buttons, which only a click of
@@ -23,13 +24,13 @@ struct AgentBar: View {
     var body: some View {
         Group {
             // Which window it asked in is the session's to say, once it has
-            // said hello: watched there, not here.
-            if let session = agents.session {
+            // said hello: watched there, not here. One question at a time.
+            ForEach(agents.sessions) { session in
                 AgentSessionBar(session: session, browser: browser)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(Motion.settle, value: agents.session?.id)
+        .animation(Motion.settle, value: agents.sessions.map(\.id))
     }
 }
 
@@ -44,82 +45,155 @@ private struct AgentSessionBar: View {
     }
 }
 
-/// Connected, in the chrome: a quiet line at the foot of the column (`.row`),
-/// a mark there when the column is icons only (`.icon`), or at the far end
-/// of the strip (`.door`). Each with Stop.
+/// Connected, in the chrome: a card at the foot of the column, drawn as
+/// "Update ready" is (`.row`), a mark there when the column is icons only
+/// (`.icon`), or a pill at the far end of the strip, as the update's
+/// (`.door`). One for each agent allowed in the window, each with the Stop
+/// for that agent alone.
 struct AgentStatus: View {
     enum Style { case row, icon, door }
     @ObservedObject var browser: Browser
     let style: Style
+    /// Between one agent's and the next's.
+    var spacing: CGFloat = 2
     @ObservedObject private var agents = AgentControl.shared
 
     var body: some View {
-        if let session = agents.session, session.browser === browser {
-            AgentStatusFace(session: session, style: style)
+        let shown = agents.shown(in: browser)
+        if !shown.isEmpty {
+            let faces = ForEach(shown) { AgentStatusFace(session: $0, style: style, prefs: browser.prefs) }
+            if style == .door {
+                HStack(spacing: spacing) { faces }
+            } else {
+                VStack(spacing: spacing) { faces }
+            }
         }
     }
+
+    /// The card's height in the column: a row's, and a line more for
+    /// "Always allowed".
+    static func cardHeight(row: CGFloat, auto: Bool) -> CGFloat { row + (auto ? 12 : 0) }
 }
 
 private struct AgentStatusFace: View {
     @ObservedObject var session: AgentSession
     let style: AgentStatus.Style
+    @ObservedObject var prefs: Preferences
+    @Environment(\.greys) private var greys
+    @State private var hovering = false
 
     var body: some View {
         if session.consent.state == .allowed {
             switch style {
             case .icon:
-                Button { AgentControl.shared.stopSession() } label: {
+                Button { AgentControl.shared.stopSession(session) } label: {
                     Image(systemName: "stop.circle")
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.muted)
                         .frame(width: 28, height: 28)
-                        .contentShape(Capsule(style: .continuous))
-                        .background(ClickSpot { AgentControl.shared.stopButton = $0 })
+                        .contentShape(Rectangle())
+                        .background(ClickSpot { [session] in session.stopButton = $0 })
                 }
                 .buttonStyle(.plain)
-                .shortcutHelp("\(AgentWords.short(session)). Click to stop it.", "file.stopAgent")
-            case .row, .door:
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(session.justAdmitted ? AgentWords.admitted(session)
-                             : style == .door ? AgentWords.short(session) : AgentWords.line(session))
-                            .font(.system(size: 11, weight: session.justAdmitted ? .medium : .regular))
-                            .foregroundStyle(session.justAdmitted ? Palette.ink : Palette.muted)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Text("·").font(.system(size: 11)).foregroundStyle(Palette.muted)
-                        AgentStop()
-                        if style == .row { Spacer(minLength: 0) }
-                    }
-                    // Let in without asking: always said, under it.
-                    if session.auto, style == .row {
-                        Text("Allowed automatically")
-                            .font(.system(size: 10))
-                            .foregroundStyle(Palette.muted.opacity(0.8))
-                            .lineLimit(1)
-                    }
-                }
-                .padding(.horizontal, style == .row ? 10 : 4)
-                .help(AgentWords.short(session) + ". Stop disconnects it; its tabs stay.")
-                .fixedSize(horizontal: style == .door, vertical: true)
+                .shortcutHelp("\(AgentWords.short(session))。点按即可停止。", "file.stopAgent")
+            case .row: card
+            case .door: pill
             }
         }
     }
-}
 
-private struct AgentStop: View {
-    @State private var hovering = false
-    var body: some View {
-        Button { AgentControl.shared.stopSession() } label: {
-            Text("Stop")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(hovering ? Palette.ink : Palette.ink.opacity(0.75))
-                .contentShape(Capsule(style: .continuous))
-                .background(ClickSpot { AgentControl.shared.stopButton = $0 })
+    /// Working: the accent colour; quiet, muted.
+    private var mark: some View {
+        Image(systemName: "cursorarrow.rays")
+            .foregroundStyle(session.busy ? Color.accentColor : Palette.muted)
+    }
+
+    private var stop: some View {
+        CardButton(title: "停止", act: { [session] in AgentControl.shared.stopSession(session) }) {
+            ClickSpot { [session] in session.stopButton = $0 }
         }
-        .buttonStyle(.plain)
+        .shortcutHelp("断开连接。其打开的标签页将保留在原位。", "file.stopAgent")
+    }
+
+    /// Let in without asking: always said, said out loud for a few seconds.
+    private var always: some View {
+        Text("始终允许")
+            .font(.system(size: 10, weight: session.justAdmitted ? .medium : .regular))
+            .foregroundStyle(session.justAdmitted ? Palette.ink : Palette.muted.opacity(0.8))
+            .lineLimit(1)
+    }
+
+    /// The column's: its name alone, short enough for the narrowest column.
+    private var card: some View {
+        HStack(spacing: 8) {
+            // The icon goes first when the column is too narrow for both:
+            // the name is what must be read whole. Narrower still, as the
+            // column goes down to Metrics.sideMin, the icon stands for it
+            // alone rather than a cut name; the name is in the card's help.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    mark.font(.system(size: 12))
+                    words
+                }
+                words
+                mark.font(.system(size: 12))
+            }
+            Spacer(minLength: 0)
+            stop
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .frame(height: AgentStatus.cardHeight(row: prefs.sideRow, auto: session.auto))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            Capsule(style: .continuous)
+                .fill(hovering ? greys.hover : .clear)
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(Palette.hairline, lineWidth: 1)
+        )
+        .contentShape(Capsule(style: .continuous))
         .onHover { hovering = $0 }
-        .help("断开连接。其打开的标签页将保留在原位。")
+        .help(AgentWords.short(session) + "。点按“停止”即可断开连接，保留已打开的标签页。")
+        .animation(Motion.quick, value: hovering)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(session.client)
+                .font(.system(size: prefs.sideTitle))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .foregroundStyle(hovering ? Palette.ink.opacity(0.7) : Palette.muted)
+            if session.auto { always }
+        }
+    }
+
+    /// The strip's: the update's pill, with Stop at its end.
+    private var pill: some View {
+        HStack(spacing: 4) {
+            mark.font(.system(size: 10, weight: .medium))
+            Text(session.client)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+                .foregroundStyle(hovering ? Palette.ink : Palette.ink.opacity(0.75))
+            if session.auto {
+                Text("·").font(.system(size: 11)).foregroundStyle(Palette.muted)
+                always
+            }
+            stop.padding(.leading, 2)
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 2)
+        .padding(.vertical, 2)
+        .background(Palette.ground.opacity(hovering ? 1 : 0.6), in: Capsule(style: .continuous))
+        .overlay(Capsule(style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+        .contentShape(Capsule(style: .continuous))
+        .fixedSize()
+        .onHover { hovering = $0 }
+        .help(AgentWords.short(session) + "。点按“停止”即可断开连接，保留已打开的标签页。")
+        .animation(Motion.quick, value: hovering)
     }
 }
 
@@ -155,34 +229,18 @@ struct AgentMark: View {
     }
 }
 
-/// Stop, on the row of the tab an agent is working in, under the pointer.
-struct AgentRowStop: View {
-    var body: some View {
-        Button { AgentControl.shared.stopSession() } label: {
-            Text("Stop")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Palette.ink)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(Palette.ground, in: Capsule(style: .continuous))
-                .overlay(Capsule(style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
-                .contentShape(Capsule(style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .shortcutHelp("Stop the coding agent. Its tabs stay where they are.", "file.stopAgent")
-    }
-}
-
-/// File › Stop Agent: there while one is connected.
+/// File › Stop Agent: there while one is connected, and stopping every
+/// one when there are several; each card's or pill's Stop is for its own.
 struct StopAgentMenuItem: View {
     @ObservedObject private var agents = AgentControl.shared
 
     var body: some View {
-        Button(agents.shownIn == nil ? "停止智能体" : "停止 \(agents.session?.client ?? "Agent")") {
+        let allowed = agents.allowed
+        Button(allowed.count > 1 ? "停止所有智能体" : "停止 \(allowed.first?.client ?? "智能体")") {
             AgentControl.shared.stopSession()
         }
         .shortcut("file.stopAgent")
-        .disabled(agents.shownIn == nil)
+        .disabled(allowed.isEmpty)
     }
 }
 
@@ -196,18 +254,18 @@ enum AgentWords {
     /// Said for a few seconds once let in without asking.
     @MainActor
     static func admitted(_ session: AgentSession) -> String {
-        "\(session.client) let in automatically"
+        "已自动允许 \(session.client)"
     }
 
     /// In the strip, where there is room for one short line.
     @MainActor
     static func short(_ session: AgentSession) -> String {
-        session.auto ? "\(session.client) · 已自动允许" : line(session)
+        session.auto ? "\(line(session)) · 已自动允许" : line(session)
     }
 }
 
 /// "Claude Code wants to use Search", Allow or Don't Allow.
-private struct AgentQuestion: View {
+struct AgentQuestion: View {
     @ObservedObject var session: AgentSession
 
     var body: some View {
@@ -218,7 +276,7 @@ private struct AgentQuestion: View {
                     .foregroundStyle(Palette.muted)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("“\(session.client)” wants to use Search")
+                    Text("“\(session.client)”想要使用 Search")
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(Palette.ink)
                     Text(detail)
@@ -239,7 +297,7 @@ private struct AgentQuestion: View {
             // Offered only for a program its signature names (AgentTrust);
             // otherwise, why not.
             if let why = session.noAlways {
-                Text("Can't be remembered: \(why).")
+                Text("无法记住此选择，\(why)。")
                     .font(.system(size: 10.5))
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -257,15 +315,26 @@ private struct AgentQuestion: View {
             }
             HStack(spacing: 12) {
                 Spacer(minLength: 8)
-                Button { AgentControl.shared.answer(allow: false, event: NSApp.currentEvent) } label: {
-                    Text("Don't Allow")
+                // This one and every agent waiting its turn, and nobody new
+                // for a few seconds: always there, for a client that asks
+                // again each time it is told no.
+                Button { AgentControl.shared.answer(session, allow: false, all: true, event: NSApp.currentEvent) } label: {
+                    Text("全部拒绝")
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                        .background(ClickSpot { AgentControl.shared.refuseAllButton = $0 })
+                }
+                .help("拒绝此智能体及所有正在等待的请求，并在接下来的几秒内暂停接受新请求。")
+                Button { AgentControl.shared.answer(session, allow: false, event: NSApp.currentEvent) } label: {
+                    Text("不允许")
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                         .contentShape(Capsule(style: .continuous))
                         .background(ClickSpot { AgentControl.shared.refuseButton = $0 })
                 }
-                Button { AgentControl.shared.answer(allow: true, event: NSApp.currentEvent) } label: {
-                    Text("Allow")
+                Button { AgentControl.shared.answer(session, allow: true, event: NSApp.currentEvent) } label: {
+                    Text("允许")
                         .foregroundStyle(Palette.ground)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
@@ -288,15 +357,22 @@ private struct AgentQuestion: View {
     private var alwaysHelp: String {
         guard let launcher = session.launcher else { return "" }
         return "下次如果它由 \(launcher.name) 启动、由 \(launcher.who) 签名，且自称为“\(session.client)”，"
-            + "it is let in without asking, for 30 days at most and 7 after it was last used, seeing only its own tabs. "
-            + "Stop shows as ever, and stopping it asks again next time. Forget it in Settings › About › Developer."
+            + "将自动获得许可，但只能查看自己的标签页。许可最长有效期为 30 天，连续 7 天未使用即失效。"
+            + "仍会显示“停止”按钮，停止后下次会重新询问。可在“设置 › 关于 › 开发者”中移除此许可。"
     }
 
     /// The name is the program's own word for itself; this is macOS's.
-    private var detail: String {
-        let from = session.program.isEmpty ? "" : "来自这台 Mac 上的 \(session.program)。"
-        return from + "It works in tabs of its own while you watch, until you press Stop. "
-            + "It never sees passwords, card numbers, private tabs or Settings."
+    private var detail: String { AgentQuestion.detail(program: session.program, askedFor: session.askedFor) }
+
+    /// Where it will work, said either way: an agent that named no space or
+    /// profile works in the window in front, and the question says so
+    /// rather than saying nothing (#2147).
+    static func detail(program: String, askedFor: String?) -> String {
+        let from = program.isEmpty ? "" : "来自此 Mac 上的 \(program)。"
+        let place = askedFor.map { "它请求在\($0)中工作。" }
+            ?? "它未指定工作位置，将使用当前窗口的空间和个人资料。"
+        return from + place + "它会在你可见的独立标签页中工作，直到你点按“停止”。"
+            + "它无法查看密码、银行卡号、无痕标签页或设置。"
     }
 }
 

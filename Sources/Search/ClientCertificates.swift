@@ -281,8 +281,8 @@ extension Browser {
             return finish(nil, false)
         }
         let alert = NSAlert()
-        alert.messageText = "\(host) asks for a certificate"
-        alert.informativeText = "Choose the certificate to identify yourself to this site. It is sent only if you continue."
+        alert.messageText = "\(host) 请求提供证书"
+        alert.informativeText = "选取用于向此网站证明你身份的证书。只有点按“继续”后才会发送。"
         alert.addButton(withTitle: "继续")
         alert.addButton(withTitle: "取消")
         let menu = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 360, height: 26), pullsDown: false)

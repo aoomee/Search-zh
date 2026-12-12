@@ -246,7 +246,7 @@ struct PopupSiteList: View {
         ForEach(prefs.popupSites.sorted(), id: \.self) { site in
             Rule()
             Line(site, "无需点按即可打开弹出式窗口") {
-                Pill("Remove") { prefs.popupSites.remove(site) }
+                Pill("移除") { prefs.popupSites.remove(site) }
             }
         }
     }

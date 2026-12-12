@@ -98,7 +98,7 @@ struct WelcomePanel: View {
                 Text("Search")
                     .font(.system(size: 34, weight: .medium))
                     .foregroundStyle(Palette.ink)
-                Text("A browser with nothing in the way. Four megabytes, the engine already in your Mac, and as little around the page as we could manage.")
+                Text("让浏览器尽量少占用页面空间。仅四兆字节，使用 Mac 内置的浏览器引擎。")
                     .font(.system(size: 14.5))
                     .foregroundStyle(Palette.muted)
                     .multilineTextAlignment(.center)
@@ -114,14 +114,14 @@ struct WelcomePanel: View {
     private var devices: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 14) {
-                Choice("Sync with iCloud", "在你的 iPhone 和其他 Mac 上同步已打开的标签页、固定标签页、空间、书签和部分设置。通过你自己的 iCloud 端到端加密。", on: $syncs, plain: true)
+                Choice("通过 iCloud 同步", "在你的 iPhone 和其他 Mac 上同步已打开的标签页、固定标签页、空间、书签和部分设置。通过你自己的 iCloud 端到端加密。", on: $syncs, plain: true)
                 Rule(inset: 0)
                 Choice("Handoff", "当前页面会显示在你的 iPhone 和 iPad 上。", on: $handsOff, plain: true)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .background(Palette.wash, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            Text("Nothing starts until you leave this welcome. Both are in Settings › General.")
+            Text("离开欢迎页后才会开始。两项设置都在“设置 › 通用”中。")
                 .font(.system(size: 11.5))
                 .foregroundStyle(Palette.muted)
                 .padding(.horizontal, 4)
@@ -137,7 +137,7 @@ struct WelcomePanel: View {
             let unreadable = Chromium.unreadable()
             if sources.isEmpty {
                 if unreadable.isEmpty {
-                    Text("No other browser found on this Mac — nothing to bring.")
+                    Text("在此 Mac 上未找到其他浏览器，没有可导入的内容。")
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.faint)
                         .fixedSize(horizontal: false, vertical: true)
@@ -150,13 +150,13 @@ struct WelcomePanel: View {
                             selection: Binding(get: { source ?? sources[0] }, set: { source = $0 })
                         )
                     } else {
-                        Text("From \(sources[0].name)")
+                        Text("来自 \(sources[0].name)")
                             .font(.system(size: 13))
                             .foregroundStyle(Palette.muted)
                     }
                     // What can come from it at all; spaces and open tabs
                     // are in the full sheet (File › Bring Things Over…).
-                    Text("\((source ?? sources[0]).name) can bring: \((source ?? sources[0]).canBringLine.lowercased())")
+                    Text("可从 \((source ?? sources[0]).name) 导入\((source ?? sources[0]).canBringLine.lowercased())")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.faint)
                     if importsPasswords {
@@ -194,7 +194,7 @@ struct WelcomePanel: View {
 
             // Safari, a browser on another Mac, one Search can't read: what
             // it exported, bookmarks, passwords or Safari's own ZIP.
-            Pill("From a file another browser exported…") { browser.importFile() }
+            Pill("从其他浏览器导出的文件导入…") { browser.importFile() }
         }
     }
 
@@ -210,7 +210,7 @@ struct WelcomePanel: View {
                 }
             }
             HStack(spacing: 12) {
-                Text("Tabs wear")
+                Text("标签页外观")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.muted)
                 Segmented(options: Glyph.allCases.map { ($0, $0.title) }, selection: $prefs.glyph)
@@ -262,17 +262,17 @@ struct WelcomePanel: View {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark")
                             .font(.system(size: 11, weight: .medium))
-                        Text("Search is the default browser")
+                        Text("Search 是默认浏览器")
                     }
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.ink)
                 } else {
-                    Big("Make Search the default", filled: true) {
+                    Big("将 Search 设为默认浏览器", filled: true) {
                         asked = true
                         Links.becomeDefault { _ in isDefault = Links.isDefault }
                     }
                     if asked, !isDefault {
-                        Text("macOS asks in its own dialog")
+                        Text("macOS 会显示系统确认对话框")
                             .font(.system(size: 13))
                             .foregroundStyle(Palette.faint)
                     }
@@ -281,7 +281,7 @@ struct WelcomePanel: View {
             .animation(Motion.settle, value: isDefault)
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("A few things worth knowing")
+                Text("使用提示")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Palette.faint)
                     .textCase(.uppercase)
@@ -371,25 +371,25 @@ struct WelcomePanel: View {
                     case .success(let found):
                         let kept = browser.keep(found)
                         ImportRecords.note(source.name, passwords: kept)
-                        lines.append("\(kept) passwords" + (found.undecrypted > 0 ? "（\(found.undecrypted) 项无法解密）" : ""))
+                        lines.append("\(kept) 条密码" + (found.undecrypted > 0 ? "（\(found.undecrypted) 项无法解密）" : ""))
                     case .failure(Chromium.Trouble.noPassphrase):
-                        lines.append("passwords: macOS didn't hand over the key — allow it and try again")
+                        lines.append("密码导入失败，macOS 未提供密钥，请授权后重试")
                     case .failure(Mozilla.Trouble.primaryPassword):
-                        lines.append("passwords: \(source.name) has a primary password — export them from it and bring in the CSV")
+                        lines.append("密码导入失败，\(source.name) 设有主密码，请先导出密码并导入 CSV 文件")
                     case .failure:
-                        lines.append("passwords: nothing readable")
+                        lines.append("没有可读取的密码")
                     }
                     group.leave()
                 }
             }
         }
         if wantsBookmarks {
-            lines.append("\(browser.takeBookmarks(from: source, profile: profile).added) bookmarks")
+            lines.append("已导入 \(browser.takeBookmarks(from: source, profile: profile).added) 个书签")
         }
         if wantsHistory {
             group.enter()
             browser.takePlaces(from: source, profile: profile) { count in
-                lines.append("\(count) places")
+                lines.append("\(count) 条访问记录")
                 group.leave()
             }
         }

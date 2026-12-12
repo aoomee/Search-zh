@@ -10,6 +10,7 @@ struct ApplePasswordsCard: View {
     @ObservedObject private var apple = ApplePasswords.shared
     @State private var code = ""
     @FocusState private var typing: Bool
+    private static let fillPrompt = "在“密码”设置中开启“填充登录信息”即可查看 Apple 密码建议。"
 
     var body: some View {
         Group {
@@ -21,7 +22,7 @@ struct ApplePasswordsCard: View {
             } else {
                 Card {
                     Line("使用 Apple“密码” App 中的密码",
-                         "在登录框下方显示“密码” App 中存储的账号和验证码。此集成为非官方实现：Search 使用 Apple 为 Chrome 扩展提供的辅助程序。无痕标签页中停用此功能。") {
+                         "开启“填充登录信息”后显示账号和验证码。此集成为非官方实现，Search 以 Apple 的 Chrome 扩展身份连接其辅助程序。无痕标签页中停用此功能。") {
                         Switch(on: $prefs.applePasswords)
                     }
                     if prefs.applePasswords {
@@ -45,40 +46,51 @@ struct ApplePasswordsCard: View {
             if apple.refused {
                 Line(apple.trouble ?? "未连接", "Search 启动 Apple 密码辅助程序时，macOS 会立即将其停止。iCloud 密码扩展也需要此辅助程序。") { EmptyView() }
             } else {
+                let timing = prefs.appleStaysConnected ? "只需验证一次，重启 Mac 后需重新验证" : "每次启动 Search 时验证一次"
+                let suggestions = prefs.fillsPasswords
+                    ? "首次需要使用账号时，也可在登录框下方连接。"
+                    : Self.fillPrompt
                 Line(ApplePasswords.title(state: apple.state, trouble: apple.trouble, connecting: apple.connecting),
-                     "你的 Mac 会显示一个验证码，请在此输入。每次启动 Search 只需配对一次，且仅在首次需要使用账号时提示：在登录框下方，点按“连接 Apple 密码…”即可输入。") {
+                     "请在此输入 Mac 显示的验证码。\(timing)。\(suggestions)") {
                     Pill("连接…") { Task { await apple.connect() } }
                         .disabled(apple.state == .starting)
                 }
             }
         case .code, .checking:
             Line("输入 Mac 显示的验证码", apple.state == .checking ? "正在检查…" : "来自“密码”窗口的六位数字") {
-                HStack(spacing: 8) {
-                    TextField("000000", text: $code)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13, design: .monospaced))
-                        .frame(width: 70)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(Palette.wash, in: Capsule(style: .continuous))
-                        .focused($typing)
-                        .onChange(of: code) { _, typed in
-                            let digits = String(typed.filter(\.isNumber).prefix(6))
-                            if digits != typed { code = digits }
-                            // Six digits are the whole code: sent without OK.
-                            if digits.count == 6 { send() }
-                        }
-                        .onSubmit(send)
-                        .disabled(apple.state == .checking)
-                    Pill("OK", filled: true, action: send)
-                    Pill("Cancel") { apple.disconnect() }
+                Pill("取消") { apple.disconnect() }
+            }
+            PairingCodeField(code: $code, checking: apple.state == .checking, focus: $typing, send: send)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 12)
+        case .paired:
+            if apple.keptFromNextConnect {
+                // Stay connected turned on after this pairing was made: it
+                // still ends with Search, so the row says so, and offers the
+                // one way to keep it (reported by email, 8 Dec).
+                Line("已连接", Self.connectedDetail(kept: false, fromNextConnect: true, fillsPasswords: prefs.fillsPasswords)) {
+                    HStack(spacing: 6) {
+                        Pill("重新连接") { Task { await apple.reconnect() } }
+                        Pill("断开连接") { apple.disconnect() }
+                    }
+                }
+            } else {
+                Line("已连接", Self.connectedDetail(kept: apple.kept && prefs.appleStaysConnected, fillsPasswords: prefs.fillsPasswords)) {
+                    Pill("断开连接") { apple.disconnect() }
                 }
             }
-        case .paired:
-            Line("Connected", "保持连接直至退出 Search。账号会显示在登录框下方，并标注为“Apple 密码”；填充前 macOS 可能会要求使用触控 ID 验证。") {
-                Pill("Disconnect") { apple.disconnect() }
-            }
         }
+    }
+
+    static func connectedDetail(kept: Bool, fromNextConnect: Bool = false, fillsPasswords: Bool) -> String {
+        let duration = kept ? "保持连接，直至你断开连接或重启 Mac"
+            : fromNextConnect
+            ? "连接将在退出 Search 时断开。此连接建立于开启“保持连接”之前，请使用新验证码重新连接一次，以便退出后保持连接"
+            : "保持连接，直至退出 Search"
+        let suggestions = fillsPasswords
+            ? "账号会显示在登录框下方，并标注“Apple 密码”。填充前，macOS 可能会要求使用触控 ID。"
+            : fillPrompt
+        return "\(duration). \(suggestions)"
     }
 
     private func send() {
@@ -97,12 +109,15 @@ struct ApplePairingCard: View {
     @ObservedObject var browser: Browser
     @ObservedObject var apple: ApplePasswords
     let pairing: Browser.ApplePairing
+    /// Where the card is, from its host's top-left: the host takes a click
+    /// only there (PairingHost.card).
+    var onFrame: ((CGRect) -> Void)? = nil
     @State private var code = ""
     @FocusState private var typing: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "key.icloud")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(Palette.ink)
@@ -120,29 +135,18 @@ struct ApplePairingCard: View {
                 }
                 Spacer(minLength: 0)
             }
+            if apple.state == .code || apple.state == .checking {
+                // Under the words, not the icon, as the Passwords window
+                // sets its code under its own.
+                PairingCodeField(code: $code, checking: apple.state == .checking, focus: $typing, send: send)
+                    .padding(.leading, 30)
+            }
             HStack(spacing: 8) {
-                if apple.state == .code || apple.state == .checking {
-                    TextField("000000", text: $code)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13, design: .monospaced))
-                        .frame(width: 70)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(Palette.wash, in: Capsule(style: .continuous))
-                        .focused($typing)
-                        .disabled(apple.state == .checking)
-                        .onChange(of: code) { _, typed in
-                            let digits = String(typed.filter(\.isNumber).prefix(6))
-                            if digits != typed { code = digits }
-                            if digits.count == 6 { send() }
-                        }
-                        .onSubmit(send)
-                } else if !apple.refused, apple.state == .idle || apple.state == .starting {
-                    Pill("重试", filled: true) { Task { await apple.connect() } }
-                        .disabled(apple.state == .starting)
-                }
                 Spacer(minLength: 0)
-                Pill("Cancel") { browser.endApplePairing(paired: false) }
+                Pill("取消") { browser.endApplePairing(paired: false) }
+                if !apple.refused, apple.state == .idle {
+                    Pill("重试", filled: true) { Task { await apple.connect() } }
+                }
             }
         }
         .padding(10)
@@ -153,6 +157,10 @@ struct ApplePairingCard: View {
                 .strokeBorder(Palette.hairline, lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.14), radius: 22, y: 8)
+        // Measured inside the offset, so where it is drawn, not laid out:
+        // measured after it, the host took clicks at the page's corner and
+        // a click on the card went to the page.
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named(FromTopLeft<ApplePairingCard>.space)) }) { onFrame?($0) }
         .offset(x: pairing.spot.minX, y: pairing.spot.maxY + 6)
         .onExitCommand { browser.endApplePairing(paired: false) }
         .onAppear { if apple.state == .code { typing = true } }
@@ -185,5 +193,78 @@ struct ApplePairingCard: View {
         let typed = code
         code = ""
         Task { await apple.enter(typed) }
+    }
+}
+
+/// The box the six-digit code goes in: as wide as the words above it, the
+/// digits large and in two threes, as the Passwords window shows them, so
+/// what is typed reads against what is shown at a glance. The digits are
+/// drawn here, the places still to fill as faint zeros, with no caret; a
+/// field nobody sees takes the keys, so only digits ever land and a click
+/// anywhere on the box gives it the keys again. The sixth digit sends, a
+/// moment after it shows.
+struct PairingCodeField: View {
+    @Binding var code: String
+    var checking: Bool
+    var focus: FocusState<Bool>.Binding
+    var send: () -> Void
+    /// What the unseen field holds: put back to the digits at once, so a
+    /// letter never stays in it to be deleted later.
+    @State private var typed = ""
+
+    var body: some View {
+        ZStack {
+            TextField("", text: $typed)
+                .textFieldStyle(.plain)
+                .focused(focus)
+                .disabled(checking)
+                .onSubmit(send)
+                .opacity(0)
+                .accessibilityHidden(true)
+            shown
+                .font(.system(size: 24, design: .monospaced))
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 7)
+        .background(Palette.wash, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            // With no caret, the edge says the box has the keys.
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(focus.wrappedValue && !checking ? 0.7 : 0), lineWidth: 1.5)
+        )
+        .opacity(checking ? 0.6 : 1)
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .onTapGesture { if !checking { focus.wrappedValue = true } }
+        .accessibilityElement()
+        .accessibilityLabel("验证码")
+        .accessibilityValue(code.isEmpty ? "空" : code.map(String.init).joined(separator: " "))
+        .onChange(of: typed) { _, now in
+            let digits = String(now.filter { $0.isASCII && $0.isNumber }.prefix(6))
+            if digits != now { typed = digits }
+            if digits != code { code = digits }
+        }
+        .onChange(of: code) { _, digits in
+            if typed != digits { typed = digits }
+        }
+        // The sixth digit is seen before the card goes: sent 200ms after it,
+        // and not at all if it is taken back meanwhile (the task is
+        // cancelled as the code changes).
+        .task(id: code) {
+            guard code.count == 6 else { return }
+            try? await Task.sleep(for: .milliseconds(200))
+            if !Task.isCancelled, code.count == 6 { send() }
+        }
+    }
+
+    /// The typed digits in ink, the rest as faint zeros, a space after the third.
+    private var shown: Text {
+        let all = Array(code.prefix(6)) + Array(repeating: Character("0"), count: max(0, 6 - code.count))
+        var ink = Text(""), faint = Text("")
+        for (at, digit) in all.enumerated() {
+            let piece = at == 3 ? " \(digit)" : String(digit)
+            if at < code.count { ink = ink + Text(piece) } else { faint = faint + Text(piece) }
+        }
+        return ink.foregroundColor(Palette.ink) + faint.foregroundColor(Palette.faint)
     }
 }
