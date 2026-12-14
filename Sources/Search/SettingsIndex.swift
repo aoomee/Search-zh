@@ -648,7 +648,7 @@ enum SettingsIndex {
               keys: [Preferences.littleKey], words: ["small window", "little arc", "mini window", "external links", "browser tab", "last-used space"]),
         .init(id: "links.little.tabs", group: "links", icon: "arrow.right.square",
               title: "跳转至已打开该网页的标签页", detail: "从其他 App 打开链接时切换到已有标签页，避免重复打开",
-              keys: ["links.little.tabs"], words: ["switch to tab", "already open", "duplicate", "existing tab"], advanced: true),
+              keys: ["links.little.tabs"], words: ["switch to tab", "already open", "duplicate", "existing tab"], within: "links.little"),
         .init(id: "reader.follows", group: "reading", icon: "circle.righthalf.filled",
               title: "阅读模式跟随浅色与深色外观", detail: "深色窗口下以深底浅字显示文章",
               more: "角落的小开关可将文章设为浅色、深色或跟随窗口，并记住用于下一篇。",
@@ -1053,7 +1053,7 @@ enum SettingsIndex {
         .init(id: "launcher.little", group: "anywhere", icon: "macwindow",
               title: "在小窗口中打开", detail: "按 Return 键在当前 App 上方的小窗口中打开页面，而非 Search 主窗口",
               more: "与来自其他 App 的链接相同（设置 › 浏览 › 链接），在屏幕右侧的小窗口中阅读网页，随后可关闭或选取“在 Search 中打开”。选中已经打开的页面仍会前往对应标签页。开启后，在 Search 中也可用该快捷键调出输入框。",
-              keys: ["launcher.little"], words: ["little arc", "little window", "small window", "quick look", "option command n"], parent: "launcher.on", advanced: true),
+              keys: ["launcher.little"], words: ["little arc", "little window", "small window", "quick look", "option command n"], parent: "launcher.on", within: "launcher.on"),
 
         // About
         .init(id: "updates.version", group: "updates", icon: "arrow.down.app",

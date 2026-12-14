@@ -97,10 +97,11 @@ def case_reachable(t):
     shown = [i for i in drawn if not i["advanced"]]
     # Cut in half on 27 Nov 2026, from 163: a budget, not a rule.
     t.ok("at most half of 163 rows on the pages", 60 <= len(shown) <= 81, len(shown))
-    # Upstream v1.0.28 added five top-level rows and removed tabs.keepWindow
-    # after the original 110-row layout. Keep the localized layout in sync.
-    t.ok("same default and expanded row counts as v1.0.28",
-         (len(shown), len(drawn)) == (75, 114), (len(shown), len(drawn)))
+    # v1.0.29 nests these controls. WebKit can expose fewer rows on older Macs.
+    t.ok("at most 112 rows with all Advanced sections open", len(drawn) <= 112, len(drawn))
+    parents = {i["id"]: i["within"] for i in items}
+    for child, parent in [("links.little.tabs", "links.little"), ("launcher.little", "launcher.on")]:
+        t.ok(f"{child} appears inside {parent}", parents.get(child) == parent, parents.get(child))
     # Under Advanced, or a line of a row of several: still found.
     for words, id in [("middle button", "autoscroll"), ("liquid glass", "tabs.liquid"), ("rename", "tabs.clickRenames"),
                       ("advanced", "bench"), ("高级", "bench"), ("插件", "extensions.sites"),

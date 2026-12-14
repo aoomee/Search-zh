@@ -15,6 +15,13 @@ def main():
         # An existing preference should never put this build back on auto-install.
         sv.setup(**{"update.install": True})
         sv.launch()
+        # The startup check can still be in flight. Let it finish before
+        # injecting a stage so its callback can't change the menu mid-test.
+        deadline = time.monotonic() + 20
+        while sv.cmd({"do": "update"})["checking"]:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("startup update check did not finish")
+            time.sleep(0.1)
         for state, title in [("none", "检查更新…"), ("waiting", "查看汉化版构建…")]:
             sv.cmd({"do": "update", "action": "stage", "to": state})
             time.sleep(0.5)

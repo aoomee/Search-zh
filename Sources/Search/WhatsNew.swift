@@ -306,6 +306,22 @@ enum WhatsNew {
 
     /// Newest first. A release fills in its counts, settings and lines.
     static let releases: [Release] = [
+        Release(version: "1.0.29", changes: 0, fixes: 3,
+                settings: [],
+                lines: [
+                    "标签页横排在顶部时，书签栏重新显示在标签页下方。",
+                    "地址栏仅显示网站域名时，域名会保持居中。",
+                ],
+                highlights: [
+                    Highlight(symbol: "bookmark", title: "书签栏回到原位",
+                              text: "标签页位于顶部时，书签栏会显示在标签页下方，不再遮挡标签页。"),
+                    Highlight(symbol: "macwindow", title: "全屏时也能正常点按",
+                              text: "无论使用普通窗口还是全屏模式，都能正常点按标签页和窗口控制按钮。"),
+                    Highlight(symbol: "text.aligncenter", title: "网站域名保持居中",
+                              text: "开启“地址栏仅显示网站域名”后，域名不再向右偏移或被截断。"),
+                    Highlight(symbol: "heart", title: "致谢",
+                              text: "感谢所有反馈书签栏问题和提交修复方案的朋友。"),
+                ]),
         Release(version: "1.0.28", changes: 5, fixes: 3,
                 settings: ["tabs.closeGroupedTabs"],
                 lines: [
@@ -598,6 +614,16 @@ enum WhatsNew {
 
     /// Newest first.
     static let notes: [Notes] = [
+        Notes(
+            version: "1.0.29", date: "2026 年 12 月 13 日",
+            headline: "书签栏重新显示在顶部标签页下方。",
+            new: [],
+            better: [],
+            fixed: [
+                "修复了从 1.0.27 起书签栏遮挡顶部标签页和窗口控制按钮的问题。",
+                "修复了仅显示网站域名时，域名向右偏移并在地址栏末端被截断的问题。",
+            ]
+        ),
         Notes(
             version: "1.0.28", date: "2026 年 12 月 9 日",
             headline: "恢复对 macOS 14 Sonoma 的支持，并修复了用户反馈的问题。",
